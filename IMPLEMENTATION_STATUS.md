@@ -26,12 +26,12 @@ Status vocabulary: **Not started**, **In progress**, **Implemented, unverified**
 | Noise analysis and wake-phrase matching (transcript based) | Verified (signal/transcript unit tests) | `tests/noise.test.ts`, `tests/wake.test.ts`; live microphone not tested |
 | HUD build, typecheck, pure-logic tests | Verified | `bun run build:hud`, 19 Vitest tests; real browser pointer/keyboard interaction **unverified** |
 | macOS desktop app and DMG | Verified build artifact | `bun run desktop:build`: `OpenEdith.app` (94.34 MiB) and `OpenEdith_0.1.0_aarch64.dmg` (43.09 MB, `hdiutil verify` passed); ad-hoc signed, not notarized |
-| Installed app launch and pairing in WebView | Implemented, unverified | Installed to `~/Applications/OpenEdith.app`; GUI launch is a human check |
+| Installed app hidden launch and sidecar health | Verified (smoke test) | Launched `~/Applications/OpenEdith.app --hidden`; `/api/health` ok, `/api/status` devMode:true, audio guard blocked, standby; processes stopped cleanly | Visual WebView HUD interaction remains a human check |
 | Windows build, installer, runtime | Blocked (unverified) | No Windows machine or runner available; CI workflow added but not executed |
 | Live NVIDIA / OpenRouter / Groq / OmniRoute chat and function calling | Blocked | No provider credentials available; `bun run acceptance:live` prints instructions and exits 2 without opt-in |
 | OmniRoute `edith-free` combo | Blocked | Gateway reachable at `127.0.0.1:20128/api/health`, but no API key and only `ultron-free` exists; `ultron-free` was not modified |
 | Speaker recognition (enrolled-only wake) | Blocked (intentional) | No free cloud voice-embedding provider; POST profile returns 501 `speaker_enrollment_unavailable`, wake returns 409 unless guest mode |
-| Private GitHub repository, push, CI execution | In progress → Verified after push | Repo created and pushed during this milestone; GitHub Actions not yet executed on a runner |
+| Private GitHub repository and push | Verified | `https://github.com/Bart3dPrints/OpenEdith`, private, `main` at implementation commit `fc4ba55`; see `VERIFICATION_REPORT.md` | GitHub Actions not yet executed on a runner |
 | Human acceptance (audible output, real microphone, real OAuth, visual review) | Pending human | Listed in `ACCEPTANCE_CRITERIA.md` |
 
 ## Requirement status details
@@ -40,7 +40,7 @@ Status vocabulary: **Not started**, **In progress**, **Implemented, unverified**
 
 | ID | Requirement | Status | Implementation | Tests / evidence | Limitations |
 |---|---|---|---|---|---|
-| FND-01 | Private GitHub repository `OpenEdith` under `Bart3dPrints`, private throughout | In progress | Git repo, branches, remote | Push check recorded in `VERIFICATION_REPORT.md` | Visibility must be confirmed on GitHub after push |
+| FND-01 | Private GitHub repository `OpenEdith` under `Bart3dPrints`, private throughout | Verified | Git repo, remote `origin` | `gh repo view --json isPrivate,visibility`: private; `main` pushed at implementation commit `fc4ba55` | Must remain private; CI runs not yet observed |
 | FND-02 | Licenses, attribution, original branding | Verified | `LICENSE` (Apache-2.0), `UPSTREAM_NOTICES.md`, original `icon-source.svg`, emerald HUD | File review; no upstream source copied | — |
 | FND-03 | Durable governance docs | Verified | `AGENTS.md`, `PROJECT_SPEC.md`, `ARCHITECTURE.md`, `DECISIONS.md`, this file, `TASK_BOARD.md`, `ACCEPTANCE_CRITERIA.md`, `TEST_MATRIX.md`, `VERIFICATION_REPORT.md` | Files present and consistent with code | — |
 | FND-04 | CI workflows (lint, typecheck, tests, build, secret scan, dependency review, macOS/Windows artifacts) | Implemented, unverified | `.github/workflows/ci.yml`, `.github/workflows/dependency-review.yml` | YAML reviewed | Not executed on GitHub runners yet; Windows job unverified |
@@ -122,7 +122,7 @@ Status vocabulary: **Not started**, **In progress**, **Implemented, unverified**
 | PLT-01 | macOS standalone app, DMG, tray/menu, sidecar lifecycle, launch-at-login control | Verified (build) / Implemented, unverified (GUI runtime) | `apps/desktop/**` | Tauri build produced `.app` (94.34 MiB) and verified DMG (43.09 MB); ad-hoc signed | GUI launch, tray clicks, autostart toggle not exercised by automation |
 | PLT-02 | Windows application, NSIS installer, Windows tests | Blocked (unverified) | `tauri.windows.conf.json`, CI `desktop-windows` job, conditional Rust/TS code | None executed on Windows | Must be built/tested on a real Windows 10/11 machine or CI runner |
 | PLT-03 | Coexistence with OpenUltron (separate identity, data dir, ports, no modification) | Verified (static) | `tauri.conf.json`, config defaults | Read-only checks of `/Users/hobartwang/OpenUltron` and data paths; no OpenUltron commands executed | Installed app not launched alongside OpenUltron in this turn |
-| REL-01 | Private GitHub repo, commits, branch, push, PR | In progress → Verified after push | Git | Recorded in `VERIFICATION_REPORT.md` | Must remain private |
+| REL-01 | Private GitHub repo, commits, branch, push, PR | Verified | Git, `gh` | Repo private; `main` pushed (`fc4ba55`); workflow docs committed | PR/branch protection not created; must remain private |
 | REL-02 | CI runs green on GitHub | Not started (workflows added) | `.github/workflows/*` | — | No GitHub Actions run observed |
 
 ## Blocked and unverified summary

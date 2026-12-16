@@ -21,6 +21,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. This board tracks engineering
 | T-013 | Verification script, live-check CLI, CI workflows | `scripts/verify.ts`, `apps/server/src/cli/live-check.ts`, `.github/workflows/` |
 | T-014 | Documentation and governance set | `README.md`, `docs/*`, `IMPLEMENTATION_STATUS.md`, this board, `ACCEPTANCE_CRITERIA.md`, `TEST_MATRIX.md`, `VERIFICATION_REPORT.md`, `SECURITY.md`, `PRIVACY.md`, `CHANGELOG.md`, `docs/requirements.json` |
 | T-015 | Full automated test pass | 135 backend + 19 HUD tests pass; typecheck passes |
+| T-016 | Private GitHub repository, push, installed dev app smoke test | Private repo `https://github.com/Bart3dPrints/OpenEdith` pushed; `~/Applications/OpenEdith.app` launched hidden, health/status verified, processes stopped cleanly |
 
 ## Blocked (external dependency or explicit rule)
 
