@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>OpenEdith uses the microphone to capture short voice requests after you turn the microphone on. Audio is sent to your configured cloud speech provider; no local speech AI model is used.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>OpenEdith uses Automation only when you ask it to control an application, read your calendar, or run a computer task. You can deny or revoke this permission in System Settings.</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>OpenEdith reads calendar events only when you ask about your schedule or enable calendar tools.</string>
+  <key>NSRemindersUsageDescription</key>
+  <string>OpenEdith reads reminders only when you ask about your tasks or enable reminder tools.</string>
+</dict>
+</plist>

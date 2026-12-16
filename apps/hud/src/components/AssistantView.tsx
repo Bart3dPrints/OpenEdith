@@ -1,7 +1,8 @@
-import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Cpu, Ear, Info, Plus, Send, ShieldCheck, Square, Timer, Wrench } from "lucide-react";
 import type { ConversationState, Settings, StatusSnapshot, WakeEvent } from "@openedith/contracts";
-import { StateOrb } from "./StateOrb";
+import { NeuralOrb, ParticleField } from "./NeuralOrb";
+import { StatusPanel } from "./StatusPanel";
 import { VoicePanel } from "./VoicePanel";
 import {
   formatClock,
@@ -14,7 +15,7 @@ import {
   toolStatusLabel,
   truncate,
 } from "../lib/format";
-import type { ChatItem, ToastItem } from "../lib/ui";
+import type { ChatItem, ToastItem, ViewId } from "../lib/ui";
 import type { VoiceController } from "../hooks/useVoice";
 
 interface AssistantViewProps {
@@ -28,6 +29,8 @@ interface AssistantViewProps {
   settings: Settings | null;
   voice: VoiceController;
   wakeEvents: WakeEvent[];
+  activityVersion: number;
+  showTelemetry: boolean;
   onDraftChange: (value: string) => void;
   onSend: (text: string) => Promise<void>;
   onCancel: () => void;
@@ -35,11 +38,12 @@ interface AssistantViewProps {
   onNewChat: () => void;
   patchSettings: (patch: Partial<Settings>) => Promise<unknown>;
   onToast: (toast: Omit<ToastItem, "id">) => void;
+  onNavigate: (view: ViewId) => void;
 }
 
 const STARTER_PROMPTS = [
   "Summarize what you can do and which tools are available.",
-  "Check the system status and explain any connection problems.",
+  "Check system status and explain any connection problems.",
   "Remember that I prefer concise, evidence-based answers.",
 ];
 
@@ -78,11 +82,78 @@ function ToolActivityCard({ tool }: { tool: NonNullable<ChatItem["tools"]>[numbe
   );
 }
 
+function renderInline(text: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter((part) => part.length > 0);
+  return parts.map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code key={index} className="md-code">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={index}>{part}</span>;
+  });
+}
+
+/** Lightweight, dependency-free formatting for plain-text model replies. */
+function FormattedAssistantText({ content }: { content: string }) {
+  const lines = content.replace(/\r/g, "").split("\n");
+  return (
+    <div className="message-text md-text">
+      {lines.map((line, index) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={index} className="md-gap" />;
+        if (/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(trimmed)) return null;
+        if (trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.length > 2) {
+          const cells = trimmed
+            .slice(1, -1)
+            .split("|")
+            .map((cell) => cell.trim())
+            .filter((cell) => cell.length > 0);
+          return (
+            <div key={index} className="md-table-row">
+              {cells.map((cell, cellIndex) => (
+                <span key={cellIndex}>{renderInline(cell)}</span>
+              ))}
+            </div>
+          );
+        }
+        const heading = trimmed.match(/^#{1,4}\s+(.*)$/);
+        if (heading) {
+          return (
+            <div key={index} className="md-heading">
+              {renderInline(heading[1] ?? "")}
+            </div>
+          );
+        }
+        const bullet = trimmed.match(/^[-*]\s+(.*)$/);
+        if (bullet) {
+          return (
+            <div key={index} className="md-list-item">
+              <span className="md-bullet" aria-hidden="true">
+                —
+              </span>
+              <span>{renderInline(bullet[1] ?? "")}</span>
+            </div>
+          );
+        }
+        return (
+          <div key={index} className="md-line">
+            {renderInline(line)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function TranscriptItem({ item }: { item: ChatItem }) {
   if (item.role === "system") {
     return (
       <div className="message-system" role="status">
-        <Info size={14} aria-hidden="true" />
+        <Info size={13} aria-hidden="true" />
         <span>{item.content}</span>
         <time>{formatClock(item.createdAt)}</time>
       </div>
@@ -118,11 +189,13 @@ function TranscriptItem({ item }: { item: ChatItem }) {
           </span>
           <span>{item.tools?.length ? "Executing and verifying tool actions…" : "Thinking with a free cloud model…"}</span>
         </div>
+      ) : empty ? (
+        <div className="message-text">(No text was returned for this turn.)</div>
       ) : (
-        <div className="message-text">
-          {empty ? "(No text was returned for this turn.)" : item.content}
+        <>
+          <FormattedAssistantText content={item.content} />
           {item.streaming && <span className="stream-caret" aria-hidden="true" />}
-        </div>
+        </>
       )}
       {item.error && item.errorMessage && (
         <p className="message-error-detail" role="alert">
@@ -151,6 +224,8 @@ export function AssistantView({
   settings,
   voice,
   wakeEvents,
+  activityVersion,
+  showTelemetry,
   onDraftChange,
   onSend,
   onCancel,
@@ -158,6 +233,7 @@ export function AssistantView({
   onNewChat,
   patchSettings,
   onToast,
+  onNavigate,
 }: AssistantViewProps) {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -165,7 +241,10 @@ export function AssistantView({
   const remainingMs = followUpRemainingMs(followUpDeadline, now);
   const showTimer = state === "followup_listening" && Boolean(followUpDeadline) && remainingMs > 0;
   const canStop = isListeningState(state) || state === "speaking";
-  const activeModelLabel = pending ? "Selecting free cloud model…" : status?.activeModel ?? "No model active";
+  const activeModelLabel = pending ? "Selecting free cloud model…" : (status?.activeModel ?? "No model active");
+  const micActive = Boolean(voice.micEnabled && (isListeningState(state) || voice.state === "capturing"));
+  const micLevel = micActive ? voice.level.meter : 0;
+  const reducedMotion = settings?.reducedMotion ?? false;
 
   useEffect(() => {
     const element = transcriptRef.current;
@@ -197,78 +276,99 @@ export function AssistantView({
   }
 
   return (
-    <div className="assistant-view">
-      <section className="command-stage" aria-label="EDITH status">
-        <div className="stage-orb-wrap">
-          <StateOrb state={state} size="lg" reducedMotion={settings?.reducedMotion ?? false} />
+    <div className="hud-stage">
+      <ParticleField state={state} micLevel={micLevel} micActive={micActive} reducedMotion={reducedMotion} theme={settings?.theme} />
+      <div className="hud-stage-vignette" aria-hidden="true" />
+
+      <aside className="transcript-column" aria-label="Conversation transcript">
+        <header className="column-kicker">
+          <span>TRANSCRIPT</span>
+          <span className="column-kicker-meta">{messages.length > 0 ? `${messages.length} ENTRIES` : "STANDBY"}</span>
+        </header>
+        <div className="transcript-panel" ref={transcriptRef}>
+          {messages.length === 0 ? (
+            <div className="welcome-state">
+              <p className="eyebrow">EDITH · PERSONAL INTELLIGENCE</p>
+              <h2>Standing by.</h2>
+              <p>
+                Say “Hey Edith” with the microphone on, or type a request. Tool actions are validated, permission-checked and verified before EDITH reports them.
+              </p>
+              <div className="starter-list">
+                {STARTER_PROMPTS.map((prompt) => (
+                  <button key={prompt} type="button" className="starter-card" onClick={() => usePrompt(prompt)}>
+                    <span>{prompt}</span>
+                    <Plus size={13} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+              <p className="welcome-note">
+                <ShieldCheck size={12} aria-hidden="true" /> Silent development build: no sound is played. Voice input uses cloud STT; no local AI model is installed.
+              </p>
+            </div>
+          ) : (
+            <div className="message-list">
+              {messages.map((item) => (
+                <TranscriptItem key={item.id} item={item} />
+              ))}
+            </div>
+          )}
         </div>
-        <div className="stage-copy">
-          <p className="eyebrow">EDITH · {humanizeToken(settings?.aiRoutingMode ?? "auto")} ROUTING</p>
-          <div className="stage-title-row">
-            <h1>{meta.label}</h1>
-            <span className={`state-pill state-pill--${state}`}>{humanizeToken(state)}</span>
-          </div>
-          <p className="stage-desc">{meta.description}</p>
-          <div className="stage-meta">
-            <span className="meta-chip">
-              <Cpu size={14} aria-hidden="true" /> {activeModelLabel}
-            </span>
-            <span className="meta-chip">
-              <ShieldCheck size={14} aria-hidden="true" /> {status?.audioGuard.devMode === false ? "Audio guard: release" : "Audio guard: blocked"}
-            </span>
-            {showTimer && (
-              <span className="meta-chip meta-chip--timer" role="timer" aria-label="Follow-up listening time remaining">
-                <Timer size={14} aria-hidden="true" /> Follow-up {formatCountdown(remainingMs)}
-              </span>
-            )}
-            {!showTimer && state === "followup_listening" && settings?.unlimitedConversation && (
-              <span className="meta-chip meta-chip--timer">Unlimited follow-up active</span>
-            )}
-            {!showTimer && state === "followup_listening" && !settings?.unlimitedConversation && (
-              <span className="meta-chip meta-chip--timer">Follow-up window active</span>
-            )}
+      </aside>
+
+      <section className="orb-column" aria-label="EDITH status">
+        <div className="orb-caption">
+          <span>EDITH // {humanizeToken(settings?.aiRoutingMode ?? "auto").toUpperCase()}</span>
+          <span className="orb-caption-line" aria-hidden="true" />
+        </div>
+        <div className="orb-stage-wrap">
+          <NeuralOrb state={state} micLevel={micLevel} micActive={micActive} reducedMotion={reducedMotion} theme={settings?.theme} />
+          <div className="orb-hud-state" aria-live="polite">
+            <span className={`orb-led orb-led--${state}`} aria-hidden="true" />
+            <strong>{meta.label}</strong>
           </div>
         </div>
-        <div className="stage-actions">
-          <button className="btn btn--ghost btn--small" type="button" onClick={onNewChat} aria-label="Start a new conversation">
-            <Plus size={15} aria-hidden="true" /> New chat
+        <p className="orb-description">{meta.description}</p>
+        <div className="orb-meta">
+          <span className="orb-chip">
+            <Cpu size={12} aria-hidden="true" /> {activeModelLabel}
+          </span>
+          <span className="orb-chip">
+            <ShieldCheck size={12} aria-hidden="true" /> {status?.audioGuard.audibleAllowed ? "Audio guard: released" : "Audio guard: blocked"}
+          </span>
+          {showTimer && (
+            <span className="orb-chip orb-chip--timer" role="timer" aria-label="Follow-up listening time remaining">
+              <Timer size={12} aria-hidden="true" /> Follow-up {formatCountdown(remainingMs)}
+            </span>
+          )}
+          {!showTimer && state === "followup_listening" && (
+            <span className="orb-chip orb-chip--timer">
+              {settings?.unlimitedConversation ? "Unlimited follow-up" : `Follow-up ${settings?.followUpSeconds ?? 30}s`}
+            </span>
+          )}
+        </div>
+        <div className="orb-controls">
+          <button className="orb-pill" type="button" onClick={onNewChat} aria-label="Start a new conversation">
+            <Plus size={14} aria-hidden="true" /> New chat
           </button>
-          <button className="btn btn--ghost btn--small" type="button" onClick={onStopListening} disabled={!canStop} aria-label="Stop listening or speaking">
-            <Ear size={15} aria-hidden="true" /> Stop listening
+          <button className="orb-pill" type="button" onClick={onStopListening} disabled={!canStop} aria-label="Stop listening or speaking">
+            <Ear size={14} aria-hidden="true" /> Stop listening
           </button>
         </div>
       </section>
 
-      <section className="transcript-panel" aria-label="Conversation transcript" ref={transcriptRef}>
-        {messages.length === 0 ? (
-          <div className="welcome-state">
-            <p className="eyebrow">OPENEDITH · PERSONAL INTELLIGENCE</p>
-            <h2>EDITH is standing by.</h2>
-            <p>
-              Ask a question by text, enable the microphone to use your cloud speech provider, or give a real task. EDITH validates tool arguments,
-              checks permissions, verifies results, and reports what actually happened.
-            </p>
-            <div className="starter-grid">
-              {STARTER_PROMPTS.map((prompt) => (
-                <button key={prompt} type="button" className="starter-card" onClick={() => usePrompt(prompt)}>
-                  <span>{prompt}</span>
-                  <Plus size={14} aria-hidden="true" />
-                </button>
-              ))}
-            </div>
-            <p className="welcome-note">
-              <ShieldCheck size={13} aria-hidden="true" /> Development guard active: no sound will be played. Voice input uses cloud STT; no local AI
-              model is installed.
-            </p>
-          </div>
-        ) : (
-          <div className="message-list">
-            {messages.map((item) => (
-              <TranscriptItem key={item.id} item={item} />
-            ))}
-          </div>
-        )}
-      </section>
+      {showTelemetry && (
+        <StatusPanel
+          status={status}
+          state={state}
+          now={now}
+          followUpDeadline={followUpDeadline}
+          settings={settings}
+          voice={voice}
+          version={activityVersion}
+          onNavigate={onNavigate}
+          onToast={onToast}
+        />
+      )}
 
       <div className="composer-zone">
         <VoicePanel voice={voice} settings={settings} wakeEvents={wakeEvents} patchSettings={patchSettings} onToast={onToast} />
@@ -288,18 +388,18 @@ export function AssistantView({
             <span className="composer-hint">Enter to send · Shift+Enter for a new line · No sound is played in development</span>
             {pending ? (
               <button className="btn btn--danger-ghost" type="button" onClick={onCancel}>
-                <Square size={14} aria-hidden="true" /> Cancel response
+                <Square size={13} aria-hidden="true" /> Cancel response
               </button>
             ) : (
               <button className="btn btn--primary" type="submit" disabled={!draft.trim() || !settings}>
-                <Send size={15} aria-hidden="true" /> Send
+                <Send size={14} aria-hidden="true" /> Send
               </button>
             )}
           </div>
         </form>
         {pending && (
           <div className="active-run-note" role="status">
-            <Wrench size={14} aria-hidden="true" /> Request in progress — you can cancel at any time. Tool details appear inline as they finish.
+            <Wrench size={13} aria-hidden="true" /> Request in progress — you can cancel at any time. Tool details appear inline as they finish.
           </div>
         )}
       </div>

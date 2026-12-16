@@ -9,7 +9,7 @@ OpenEdith is an independent project. It is not affiliated with or endorsed by Ma
 - License: Apache License 2.0
 - Copyright: Nitish (https://github.com/codeWithNitish01)
 
-The audit found that OpenUltron is a Python-based derivative of OpenJarvis with a Tauri/React frontend and local speech-model dependencies. OpenEdith keeps the general goal of a personal assistant but uses a new TypeScript/Bun backend, new HUD, new orchestration, and cloud-only speech. No OpenUltron source code or visual assets were copied into OpenEdith. The upstream license and this notice are preserved to honor the project's lineage.
+The audit found that OpenUltron is a Python-based derivative of OpenJarvis with a Tauri/React frontend and local speech-model dependencies. OpenEdith keeps the general goal of a personal assistant but uses a new TypeScript/Bun backend, new HUD, new orchestration, and cloud-only speech. In Phase 2 the HUD was redesigned after studying OpenUltron's layout and particle orb as a visual reference (left transcript, central particle visualization, right telemetry, bottom command bar, emerald palette instead of red). The OpenEdith implementation (`apps/hud/src/components/NeuralOrb.tsx`, `lib/orbEngine.ts`, and CSS) is original code; no OpenUltron source code or image assets were copied. No local speech models from OpenUltron were installed or used. The upstream license and this notice are preserved to honor the project's lineage.
 
 ## OpenJarvis
 

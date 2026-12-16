@@ -13,10 +13,15 @@ interface RoutePlan {
   reason: string;
 }
 
-const CODING_PATTERN = /\b(code|coding|bug|debug|function|class|refactor|typescript|javascript|python|rust|sql|api|compile|test|regex|script)\b/i;
-const REASONING_PATTERN = /\b(analy[sz]e|compare|plan|research|explain why|evaluate|strategy|architecture|trade-?offs?|investigate|diagnose|design|prove|reason)\b/i;
-const ACTION_PATTERN = /\b(open|launch|create|make|find|search|look up|check|send|write|read|run|execute|schedule|remind|remember|forget|organi[sz]e|list|copy|move|delete|email|calendar|screenshot|clipboard|install|switch)\b/i;
+const CODING_PATTERN = /\b(code|coding|bug|debug|function|class|refactor|typescript|javascript|python|rust|sql|api|compile|test|regex|script|implement|programming)\b/i;
+const REASONING_PATTERN = /\b(analy[sz]e|compare|plan|research|explain why|evaluate|strategy|architecture|trade-?offs?|investigate|diagnose|design|prove|reason|step by step|think through)\b/i;
+const ACTION_PATTERN = /\b(open|launch|create|make|find|search|look up|check|send|write|read|run|execute|schedule|remind|remember|forget|organi[sz]e|list|copy|move|delete|email|calendar|screenshot|clipboard|install|switch|browse|download|summari[sz]e|draft|monitor)\b/i;
+const WEB_RESEARCH_PATTERN = /\b(search (?:the )?(?:web|internet|online)|web search|google|look (?:it |this |that )?up(?: online)?|research|internet|online|websites?|sources|latest news|current (?:news|information|events)|browse the web|compare sources|find (?:documents|articles|information) (?:online|on the web))\b/i;
+const COMPUTER_OBJECT_PATTERN = /\b(app|apps|application|applications|window|windows|desktop|finder|terminal|powershell|shell|file|files|folder|folders|directory|directories|screen|screenshot|computer|mouse|keyboard|click|scroll|type into|minimi[sz]e|maximi[sz]e|resize|quit|close|safari|chrome|firefox|edge|notes|reminders|messages|slack|vscode|visual studio code|word|excel|powerpoint|teams|zoom)\b/i;
+const COMPUTER_VERB_PATTERN = /\b(open|launch|close|quit|switch|activate|click|type|scroll|move|drag|resize|minimi[sz]e|maximi[sz]e|organi[sz]e|search|find|create|read)\b/i;
 const SIMPLE_PATTERN = /^\s*(hi|hello|hey|thanks|thank you|good morning|good evening|how are you|what time is it|what'?s up)\b[\s!.?]*$/i;
+
+export type TaskKind = "simple" | "coding" | "reasoning" | "web_research" | "computer_control" | "action" | "general";
 
 function lastUserText(messages: ChatMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -25,18 +30,96 @@ function lastUserText(messages: ChatMessage[]): string {
   return "";
 }
 
-export function classifyTask(messages: ChatMessage[], requestedMode: RoutingMode, toolsAvailable: boolean): { mode: RoutingMode; reason: string } {
-  if (requestedMode !== "auto") return { mode: requestedMode, reason: `Requested routing mode: ${requestedMode}` };
-  const text = lastUserText(messages);
-  if (SIMPLE_PATTERN.test(text)) return { mode: "fast", reason: "Simple request" };
-  if (CODING_PATTERN.test(text)) return { mode: "coding", reason: "Coding keywords detected" };
-  if (REASONING_PATTERN.test(text) || text.length > 400) return { mode: "reasoning", reason: "Reasoning-heavy request" };
-  if (toolsAvailable && ACTION_PATTERN.test(text)) return { mode: "tools", reason: "Action/tool request" };
-  return { mode: "balanced", reason: "General request" };
+export function classifyIntent(text: string, toolsAvailable: boolean): { kind: TaskKind; mode: RoutingMode; reason: string } {
+  if (SIMPLE_PATTERN.test(text)) return { kind: "simple", mode: "fast", reason: "Simple request" };
+  if (CODING_PATTERN.test(text)) return { kind: "coding", mode: "coding", reason: "Coding request" };
+  if (toolsAvailable && WEB_RESEARCH_PATTERN.test(text)) return { kind: "web_research", mode: "tools", reason: "Web research request" };
+  if (toolsAvailable && COMPUTER_VERB_PATTERN.test(text) && COMPUTER_OBJECT_PATTERN.test(text)) {
+    return { kind: "computer_control", mode: "tools", reason: "Computer-control request" };
+  }
+  if (REASONING_PATTERN.test(text) || text.length > 400) return { kind: "reasoning", mode: "reasoning", reason: "Reasoning-heavy request" };
+  if (toolsAvailable && ACTION_PATTERN.test(text)) return { kind: "action", mode: "tools", reason: "Action/tool request" };
+  return { kind: "general", mode: "balanced", reason: "General request" };
 }
 
-function scoreCandidate(model: ModelCandidate, mode: RoutingMode): number {
-  let score = 0;
+export function classifyTask(messages: ChatMessage[], requestedMode: RoutingMode, toolsAvailable: boolean): { mode: RoutingMode; reason: string } {
+  if (requestedMode !== "auto") return { mode: requestedMode, reason: `Requested routing mode: ${requestedMode}` };
+  const intent = classifyIntent(lastUserText(messages), toolsAvailable);
+  return { mode: intent.mode, reason: intent.reason };
+}
+
+interface PerformanceEntry {
+  samples: number;
+  successes: number;
+  emaLatencyMs: number;
+  consecutiveFailures: number;
+  lastUsedAt: number;
+}
+
+/**
+ * Bounded in-memory model performance memory. It starts neutral: a model needs at least
+ * two observations before its success rate or latency changes routing scores, so a new
+ * model is never penalised for being new. No data leaves this process.
+ */
+export class ModelPerformanceTracker {
+  private readonly entries = new Map<string, PerformanceEntry>();
+
+  constructor(private readonly maxEntries = 100) {}
+
+  record(modelKey: string, sample: { ok: boolean; latencyMs: number; at: number }): void {
+    const existing = this.entries.get(modelKey);
+    const entry: PerformanceEntry = existing ?? { samples: 0, successes: 0, emaLatencyMs: 0, consecutiveFailures: 0, lastUsedAt: sample.at };
+    entry.samples += 1;
+    if (sample.ok) {
+      entry.successes += 1;
+      entry.consecutiveFailures = 0;
+      if (sample.latencyMs > 0) {
+        entry.emaLatencyMs = entry.emaLatencyMs === 0 ? sample.latencyMs : entry.emaLatencyMs * 0.7 + sample.latencyMs * 0.3;
+      }
+    } else {
+      entry.consecutiveFailures += 1;
+    }
+    entry.lastUsedAt = sample.at;
+    this.entries.set(modelKey, entry);
+    if (this.entries.size > this.maxEntries) {
+      let oldestKey: string | null = null;
+      let oldestAt = Number.POSITIVE_INFINITY;
+      for (const [key, value] of this.entries) {
+        if (value.lastUsedAt < oldestAt) {
+          oldestAt = value.lastUsedAt;
+          oldestKey = key;
+        }
+      }
+      if (oldestKey && oldestKey !== modelKey) this.entries.delete(oldestKey);
+    }
+  }
+
+  adjustment(modelKey: string): number {
+    const entry = this.entries.get(modelKey);
+    if (!entry || entry.samples < 2) return 0;
+    let adjustment = (entry.successes / entry.samples - 0.5) * 8;
+    if (entry.emaLatencyMs > 0) {
+      if (entry.emaLatencyMs < 2500) adjustment += 1.5;
+      else if (entry.emaLatencyMs > 15_000) adjustment -= 2;
+    }
+    if (entry.consecutiveFailures >= 2) adjustment -= 6;
+    return Math.max(-8, Math.min(8, adjustment));
+  }
+
+  snapshot(modelKey: string): PerformanceEntry | undefined {
+    const entry = this.entries.get(modelKey);
+    return entry ? { ...entry } : undefined;
+  }
+
+  size(): number {
+    return this.entries.size;
+  }
+}
+
+function scoreCandidate(model: ModelCandidate, mode: RoutingMode, options: { perfAdjustment?: number; preferred?: boolean } = {}): number {
+  let score = options.perfAdjustment ?? 0;
+  // Keep the same model for follow-up turns in the same mode unless another model is clearly better.
+  if (options.preferred) score += 25;
   const caps = model.capabilities;
   if (mode === "fast") {
     if (caps.speed === "fast") score += 12;
@@ -75,12 +158,32 @@ function scoreCandidate(model: ModelCandidate, mode: RoutingMode): number {
 
 export class ModelRouter {
   private cooldowns = new Map<string, number>();
+  private readonly performance = new ModelPerformanceTracker();
+  private readonly lastSelections = new Map<string, { modelKey: string; mode: RoutingMode }>();
 
   constructor(
     private readonly registry: ProviderRegistry,
     private readonly clock: Clock,
     private readonly logger?: Logger,
   ) {}
+
+  private sessionKey(request: RouterRequest): string {
+    return request.sessionKey && request.sessionKey.trim() ? request.sessionKey.trim().slice(0, 200) : "__default__";
+  }
+
+  private rememberSelection(sessionKey: string, modelKey: string, mode: RoutingMode): void {
+    this.lastSelections.delete(sessionKey);
+    this.lastSelections.set(sessionKey, { modelKey, mode });
+    while (this.lastSelections.size > 100) {
+      const oldest = this.lastSelections.keys().next().value;
+      if (oldest === undefined) break;
+      this.lastSelections.delete(oldest);
+    }
+  }
+
+  performanceSnapshot(modelKey: string) {
+    return this.performance.snapshot(modelKey);
+  }
 
   private isCooling(modelKey: string): boolean {
     const until = this.cooldowns.get(modelKey);
@@ -124,7 +227,14 @@ export class ModelRouter {
     const effectiveMode = classified.mode === "auto" ? "balanced" : classified.mode;
     const usable = freeModels.filter((model) => !this.isCooling(model.modelKey));
     const pool = usable.length > 0 ? usable : freeModels;
-    const candidates = [...pool].sort((a, b) => scoreCandidate(b, effectiveMode) - scoreCandidate(a, effectiveMode) || a.modelKey.localeCompare(b.modelKey));
+    const previous = this.lastSelections.get(this.sessionKey(request));
+    const preferredKey = previous && previous.mode === effectiveMode ? previous.modelKey : undefined;
+    const score = (model: ModelCandidate) =>
+      scoreCandidate(model, effectiveMode, {
+        perfAdjustment: this.performance.adjustment(model.modelKey),
+        preferred: preferredKey !== undefined && model.modelKey === preferredKey,
+      });
+    const candidates = [...pool].sort((a, b) => score(b) - score(a) || a.modelKey.localeCompare(b.modelKey));
     // Bound fallback depth so a broken setup fails fast with a useful error.
     const limited = candidates.slice(0, 8);
     const toolCapable = effectiveMode === "tools" ? limited.filter((m) => m.capabilities.tools) : limited;
@@ -165,6 +275,8 @@ export class ModelRouter {
           timeoutMs: request.timeoutMs,
         });
         this.cooldowns.delete(candidate.modelKey);
+        this.performance.record(candidate.modelKey, { ok: true, latencyMs: response.latencyMs, at: this.clock.now() });
+        this.rememberSelection(this.sessionKey(request), candidate.modelKey, plan.mode);
         attempts.push({ providerId: candidate.providerId, modelId: candidate.id, ok: true, latencyMs: response.latencyMs });
         if (attempts.length > 1) {
           this.logger?.info("provider fallback succeeded", { model: candidate.modelKey, attempts: attempts.length });
@@ -177,6 +289,9 @@ export class ModelRouter {
             : new ProviderHttpError("provider_error", redactString((error as Error).message || "Provider error"), { providerId: candidate.providerId, model: candidate.id });
         lastError = providerError;
         this.setCooldown(candidate.modelKey, providerError);
+        if (providerError.code !== "cancelled" && providerError.code !== "timeout") {
+          this.performance.record(candidate.modelKey, { ok: false, latencyMs: 0, at: this.clock.now() });
+        }
         attempts.push({ providerId: candidate.providerId, modelId: candidate.id, ok: false, code: providerError.code, latencyMs: 0 });
         failures.push(`${candidate.modelKey}: ${providerError.message.slice(0, 180)}`);
         this.logger?.warn("model attempt failed", { model: candidate.modelKey, code: providerError.code });

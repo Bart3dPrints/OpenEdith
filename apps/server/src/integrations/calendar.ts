@@ -2,6 +2,7 @@ import type { EmailAccountView } from "@openedith/contracts";
 import { AppError } from "../core/errors";
 import { redactString } from "../core/redact";
 import type { AppDatabase } from "../storage/database";
+import { runCommand } from "../tools/platform";
 import { OAuthError, type OAuthService } from "./oauth";
 
 export interface CalendarEvent {
@@ -13,6 +14,73 @@ export interface CalendarEvent {
   allDay?: boolean;
 }
 
+export interface CalendarUpcomingResult {
+  events: CalendarEvent[];
+  status: "ok" | "partial" | "no_account" | "provider_error" | "permission_error";
+  detail: string;
+  source?: string;
+}
+
+const LOCAL_CALENDAR_SCRIPT = [
+  "on run argv",
+  "  set days to (item 1 of argv) as integer",
+  "  set startDate to (current date)",
+  "  set endDate to startDate + (days * 86400)",
+  "  set epoch to (current date)",
+  "  set year of epoch to 1970",
+  "  set month of epoch to January",
+  "  set day of epoch to 1",
+  "  set time of epoch to 0",
+  "  set tabChar to (ASCII character 9)",
+  "  set output to \"\"",
+  "  with timeout of 20 seconds",
+  "    tell application \"Calendar\"",
+  "      set evs to (every event of every calendar whose start date ≥ startDate and start date ≤ endDate)",
+  "      repeat with ev in evs",
+  "        set loc to \"\"",
+  "        try",
+  "          set loc to (location of ev as text)",
+  "        end try",
+  "        set output to output & (summary of ev as text) & tabChar & (((start date of ev) - epoch) as integer) & tabChar & (((end date of ev) - epoch) as integer) & tabChar & loc & linefeed",
+  "      end repeat",
+  "    end tell",
+  "  end timeout",
+  "  return output",
+  "end run",
+].join("\n");
+
+/**
+ * Parse the tab-separated output of LOCAL_CALENDAR_SCRIPT. Epoch offsets are seconds
+ * from local 1970-01-01 00:00:00, matching how AppleScript computes the difference.
+ */
+export function parseLocalCalendarOutput(output: string, now = new Date()): CalendarEvent[] {
+  const epochLocalMs = new Date(1970, 0, 1, 0, 0, 0, 0).getTime();
+  const events: CalendarEvent[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const [titleRaw, startRaw, endRaw, ...locationParts] = line.split("\t");
+    const title = (titleRaw ?? "").trim();
+    const startSeconds = Number(startRaw);
+    if (!title || !Number.isFinite(startSeconds)) continue;
+    const start = new Date(epochLocalMs + startSeconds * 1000);
+    if (!Number.isFinite(start.getTime())) continue;
+    const endSeconds = Number(endRaw);
+    const end = Number.isFinite(endSeconds) ? new Date(epochLocalMs + endSeconds * 1000) : undefined;
+    const location = locationParts.join("\t").trim() || undefined;
+    events.push({
+      title: title.slice(0, 240),
+      start: start.toISOString(),
+      end: end && Number.isFinite(end.getTime()) ? end.toISOString() : undefined,
+      location: location?.slice(0, 240),
+      allDay: start.getHours() === 0 && start.getMinutes() === 0 && Boolean(end && end.getTime() - start.getTime() >= 23 * 3600 * 1000),
+      accountEmail: "macOS Calendar",
+    });
+  }
+  return events
+    .filter((event) => Date.parse(event.start) >= now.getTime() - 60_000)
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+}
+
 export class CalendarService {
   constructor(
     private readonly db: AppDatabase,
@@ -20,11 +88,42 @@ export class CalendarService {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  async upcoming(input: { accountId?: string; days?: number }): Promise<{ events: CalendarEvent[]; status: string; detail: string }> {
+  async localMacCalendar(days: number): Promise<CalendarUpcomingResult> {
+    if (process.platform !== "darwin") {
+      return { events: [], status: "no_account", detail: "Local calendar access is implemented for macOS Calendar only. Connect Gmail or Outlook for cloud calendar access.", source: "local" };
+    }
+    const result = await runCommand("/usr/bin/osascript", ["-e", LOCAL_CALENDAR_SCRIPT, String(days)], { timeoutMs: 24_000, maxBytes: 256 * 1024 });
+    const detailText = (result.stderr || result.stdout || "").trim();
+    if (result.code !== 0) {
+      const lower = detailText.toLowerCase();
+      if (result.timedOut) return { events: [], status: "provider_error", detail: "macOS Calendar did not respond within 24 seconds. Open Calendar once, then retry.", source: "local" };
+      if (lower.includes("-1743") || lower.includes("not authorized") || lower.includes("not allowed") || lower.includes("assistive access")) {
+        return {
+          events: [],
+          status: "permission_error",
+          detail: "macOS denied Automation access to Calendar. Open System Settings → Privacy & Security → Automation and allow OpenEdith to control Calendar, then try again.",
+          source: "local",
+        };
+      }
+      return { events: [], status: "provider_error", detail: `macOS Calendar could not be read: ${redactString(detailText).slice(0, 200)}`, source: "local" };
+    }
+    const events = parseLocalCalendarOutput(result.stdout);
+    return {
+      events: events.slice(0, 40),
+      status: "ok",
+      detail: `${events.length} local calendar event${events.length === 1 ? "" : "s"} in the next ${days} day${days === 1 ? "" : "s"} from macOS Calendar.`,
+      source: "macOS Calendar (local)",
+    };
+  }
+
+  async upcoming(input: { accountId?: string; days?: number }): Promise<CalendarUpcomingResult> {
     const days = Math.max(1, Math.min(30, Math.round(input.days ?? 7)));
     const accounts = this.db.listEmailAccounts().filter((account) => account.connected && (account.provider === "gmail" || account.provider === "outlook") && (!input.accountId || account.id === input.accountId));
     if (accounts.length === 0) {
-      return { events: [], status: "no_account", detail: "No connected Gmail or Outlook account with calendar permission. Connect an account in Connections." };
+      if (!input.accountId && process.platform === "darwin") {
+        return this.localMacCalendar(days);
+      }
+      return { events: [], status: "no_account", detail: "No connected Gmail or Outlook account with calendar permission. Connect an account in Connections, or use macOS Calendar on this Mac." };
     }
     const start = new Date();
     const end = new Date(start.getTime() + days * 86_400_000);
@@ -44,6 +143,7 @@ export class CalendarService {
       events: events.slice(0, 40),
       status: errors.length > 0 ? "partial" : "ok",
       detail: `${events.length} event${events.length === 1 ? "" : "s"} in the next ${days} day${days === 1 ? "" : "s"}${errors.length ? `; some accounts failed: ${errors.join(" | ")}` : ""}.`,
+      source: "connected calendar account",
     };
   }
 

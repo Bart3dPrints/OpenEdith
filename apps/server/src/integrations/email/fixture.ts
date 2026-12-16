@@ -1,6 +1,15 @@
 import type { EmailAccountView, EmailMessage } from "@openedith/contracts";
 import { messageMatchesFilters } from "./query";
-import { EmailAdapterError, type EmailAdapter, type EmailPage, type EmailPageParams } from "./types";
+import {
+  EmailAdapterError,
+  type EmailAdapter,
+  type EmailAttachment,
+  type EmailDraftInput,
+  type EmailDraftResult,
+  type EmailPage,
+  type EmailPageParams,
+  type EmailSendResult,
+} from "./types";
 
 export const FIXTURE_ACCOUNT_ID = "fixture-scout-account";
 // The synthetic mailbox address is deliberately unrelated to scouting search terms,
@@ -48,6 +57,11 @@ function makeMessages(accountId: string): EmailMessage[] {
     folder: "INBOX",
     hasAttachments: false,
   }));
+  // Synthetic attachment metadata for two scouting messages (metadata only, clearly synthetic names).
+  for (const message of messages) {
+    if (message.id === "fixture-msg-013") message.hasAttachments = true;
+    if (message.id === "fixture-msg-017") message.hasAttachments = true;
+  }
   return messages;
 }
 
@@ -58,6 +72,9 @@ function makeMessages(accountId: string): EmailMessage[] {
  */
 export class FixtureEmailAdapter implements EmailAdapter {
   private readonly messages: EmailMessage[];
+  private readonly drafts: EmailDraftResult[] = [];
+  private readonly sent: EmailSendResult[] = [];
+  private sequence = 0;
 
   constructor(accountId = FIXTURE_ACCOUNT_ID) {
     this.messages = makeMessages(accountId);
@@ -65,7 +82,19 @@ export class FixtureEmailAdapter implements EmailAdapter {
 
   async searchPage(_account: EmailAccountView, params: EmailPageParams): Promise<EmailPage> {
     const filtered = this.messages
-      .filter((message) => messageMatchesFilters({ parsed: params.parsed, subject: message.subject, from: message.from, to: message.to, body: message.bodyText ?? message.snippet, date: message.date, unread: message.unread }))
+      .filter((message) =>
+        messageMatchesFilters({
+          parsed: params.parsed,
+          subject: message.subject,
+          from: message.from,
+          to: message.to,
+          body: message.bodyText ?? message.snippet,
+          date: message.date,
+          unread: message.unread,
+          labels: message.labels,
+          folder: message.folder,
+        }),
+      )
       .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
     const offset = params.cursor ? Number.parseInt(params.cursor, 10) || 0 : 0;
     const page = filtered.slice(offset, offset + params.pageSize).map((message) => ({ ...message, bodyText: undefined }));
@@ -77,5 +106,72 @@ export class FixtureEmailAdapter implements EmailAdapter {
     const found = this.messages.find((message) => message.id === messageId && message.accountId === account.id);
     if (!found) throw new EmailAdapterError("provider_error", `Fixture message ${messageId} was not found.`);
     return { ...found };
+  }
+
+  async listAttachments(account: EmailAccountView, messageId: string): Promise<EmailAttachment[]> {
+    const found = this.messages.find((message) => message.id === messageId && message.accountId === account.id);
+    if (!found) throw new EmailAdapterError("provider_error", `Fixture message ${messageId} was not found.`);
+    if (messageId === "fixture-msg-013") {
+      return [{ id: "fixture-att-1", filename: "Spring-Camping-Permission-Form.pdf", mimeType: "application/pdf", sizeBytes: 48213 }];
+    }
+    if (messageId === "fixture-msg-017") {
+      return [{ id: "fixture-att-2", filename: "Annual-Health-Form.pdf", mimeType: "application/pdf", sizeBytes: 31200 }];
+    }
+    return [];
+  }
+
+  async createDraft(_account: EmailAccountView, input: EmailDraftInput): Promise<EmailDraftResult> {
+    this.sequence++;
+    const draft: EmailDraftResult = {
+      provider: "fixture",
+      accountId: _account.id,
+      draftId: `fixture-draft-${String(this.sequence).padStart(3, "0")}`,
+      to: input.to,
+      subject: input.subject,
+      status: "draft_created",
+      detail: `Synthetic fixture draft created for ${input.to.join(", ")} with subject “${input.subject}”. It was not sent.`,
+    };
+    this.drafts.push(draft);
+    return draft;
+  }
+
+  async sendMessage(account: EmailAccountView, input: EmailDraftInput): Promise<EmailSendResult> {
+    this.sequence++;
+    const sentId = `fixture-sent-${String(this.sequence).padStart(3, "0")}`;
+    const now = new Date().toISOString();
+    const result: EmailSendResult = {
+      provider: "fixture",
+      accountId: account.id,
+      sentId,
+      to: input.to,
+      subject: input.subject,
+      accepted: true,
+      detail: `Synthetic fixture accepted the message (${sentId}) for ${input.to.join(", ")}. Nothing left the machine.`,
+    };
+    this.sent.push(result);
+    this.messages.push({
+      id: sentId,
+      threadId: sentId,
+      accountId: account.id,
+      subject: input.subject,
+      from: FIXTURE_ACCOUNT_EMAIL,
+      to: input.to,
+      date: now,
+      snippet: input.body.slice(0, 140),
+      bodyText: input.body,
+      unread: false,
+      labels: ["SENT"],
+      folder: "SENT",
+      hasAttachments: false,
+    });
+    return result;
+  }
+
+  listDrafts(): EmailDraftResult[] {
+    return [...this.drafts];
+  }
+
+  listSent(): EmailSendResult[] {
+    return [...this.sent];
   }
 }

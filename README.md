@@ -1,44 +1,66 @@
 # OpenEdith
 
-OpenEdith is an independent, cross-platform personal AI assistant for macOS and Windows. Its assistant is called **EDITH**. The project is a successor to OpenUltron, with a new architecture, a new emerald-on-black HUD, a Tauri 2 desktop shell, a Bun/TypeScript backend, and a free-cloud-only AI policy.
+OpenEdith is an independent, cross-platform personal AI assistant for macOS and Windows. Its assistant is called **EDITH**. OpenEdith 0.2.0 is a Phase 2 overhaul: an OpenUltron-inspired emerald particle HUD, a rebuilt microphone/voice pipeline, continuous conversation, real verified computer tools, an expanded agent loop, live free-cloud routing through the local OmniRoute gateway, persistent settings, and a working Capabilities & Connections dashboard.
 
-OpenEdith is not affiliated with Marvel. All branding, icons, and interface assets are original. The project is licensed under Apache-2.0 (see `LICENSE` and `UPSTREAM_NOTICES.md`).
+OpenEdith is not affiliated with Marvel, OpenUltron, or OpenJarvis. All branding, icons, orb rendering, and interface assets are original. Licensed under Apache-2.0 (see `LICENSE` and `UPSTREAM_NOTICES.md`).
 
-## Current status (0.1.0 development build)
+![OpenEdith HUD — live tool turn](docs/screenshots/hud-assistant-live.png)
+
+More non-sensitive QA screenshots: `docs/screenshots/` (assistant, capabilities, settings, connections).
+
+## Current status (0.2.0)
 
 | Area | Status |
 |---|---|
 | Backend, shared contracts, HUD, desktop shell | Implemented and building |
-| Automated tests (mocked network, no audio) | **Verified on macOS**: 135 backend tests + 19 HUD tests pass |
-| Typecheck (contracts, server, HUD) | **Verified on macOS** |
-| macOS `.app` and DMG | Built locally by `bun run desktop:build` (ad-hoc signed, not notarized) |
-| Live free-cloud provider calls (NVIDIA, OpenRouter, Groq, OmniRoute) | **Not verified here**: no provider credentials were available during this build |
-| Windows build and installer | **Unverified**: no Windows machine or runner was available; CI workflow is provided |
-| Audible output | **Blocked by design** in this build. The code-level audio guard forbids playback. Audio acceptance testing is pending explicit user approval |
-| Speaker recognition (enrolled-only wake) | **Blocked**: no free cloud voice-embedding provider is implemented. The API returns 501/409 and never runs a local speaker model |
+| Automated tests (mocked network, no audio) | **Verified on macOS**: 197 backend tests (13 files) + 42 HUD tests (4 files) pass; typecheck passes |
+| Live free-cloud AI through OmniRoute `ultron-free` | **Verified live** (2026-12-16): chat, streaming, instruction following, reasoning, tool call + result continuation. Real model behind the combo: NVIDIA Nemotron via the existing gateway |
+| Live NVIDIA / OpenRouter / Groq direct keys | **Not verified here**: no direct provider keys were configured |
+| Live cloud STT / TTS | **Blocked**: no speech provider credentials configured. Silent synthesis architecture and queue are implemented and tested |
+| Real microphone / wake phrase in installed app | **Unverified**: code path rebuilt (AudioWorklet, pre-roll, VAD, recovery); needs microphone permission, cloud STT key, and a human speaker |
+| Speaker recognition (enrolled-only wake) | **Unavailable honestly**: no free cloud voice-verification provider; no local speaker model. Anyone/Guest modes work; enrolled-only returns a clear error |
+| Gmail / Outlook live OAuth and live mailbox | **Unverified live**: adapters, multi-account pagination, drafts, approved send, diagnostics and fixtures exist; no OAuth client credentials were supplied |
+| macOS `.app` and DMG | Built and installed: `~/Applications/OpenEdith.app` (0.2.0), `OpenEdith_0.2.0_aarch64.dmg` (ad-hoc signed, not notarized) |
+| Windows build and installer | **Unverified**: no Windows machine or runner available; CI workflow provided |
+| Audible output | **Blocked by design**. The development guard is active; synthesis files stay silent (`playbackAllowed: false`). Audible acceptance is pending explicit approval |
 
-`IMPLEMENTATION_STATUS.md`, `VERIFICATION_REPORT.md`, and `docs/requirements.json` contain the full, requirement-by-requirement status.
+Detailed evidence: `VERIFICATION_REPORT.md`, `IMPLEMENTATION_STATUS.md`, `TEST_MATRIX.md`, `ACCEPTANCE_CRITERIA.md`, `TASK_BOARD.md`, `docs/requirements.json`, `docs/PHASE2_SECURITY_AUDIT.md`.
 
 ## Non-negotiable product rules
 
-- **No sound during development.** No audible output is played. `AudioOutputGuard` blocks playback in development and test modes. TTS only writes silent files to the cache and reports `playbackAllowed: false`.
-- **No local AI models.** OpenEdith never installs, downloads, hosts, or runs local LLMs or locally hosted speech AI models. Lightweight local signal processing (RMS, noise floor, VAD, pitch shifting of WAV data) and normal app execution are allowed.
-- **Free cloud AI only.** Paid APIs are rejected. Provider discovery removes non-free models. There is no silent fallback to paid or local models.
-- **Truthful tool execution.** Model claims are never treated as evidence. Tool calls are schema-validated, permission-checked, executed, and verified. Failures are appended to the answer as tool evidence.
-- **Preserve OpenUltron.** OpenEdith uses its own app identity (`com.openedith.desktop`), data directory, ports, and database.
+- **No sound during development.** `AudioOutputGuard` blocks playback in development and test modes. TTS synthesizes to local files and the output queue stays blocked (`playbackAllowed: false`). No volume, mute state, device, or microphone gain is ever changed by OpenEdith.
+- **No local AI models.** No local LLMs, Whisper, Ollama, embeddings, or speaker models are installed or run. Only ordinary deterministic DSP (RMS, noise floor, VAD, WAV pitch shifting, wake-phrase matching on transcripts) and cloud AI are used.
+- **Free cloud AI only.** Paid models are filtered out; there is no silent paid or local fallback. `ultron-free` is preserved untouched; OpenEdith never rewrites another app's OmniRoute routing.
+- **Truthful tool execution.** Model claims are never evidence. Tool calls are validated, permission-checked, executed, and verified. A text-only claim of a real-world action is flagged `unverified` (`unverified_action_claim`).
+- **Untrusted retrieved content.** Web pages, emails, documents, and tool output are prefixed as untrusted data and never treated as instructions.
+- **Public repository hygiene.** No secrets, tokens, personal email content, private paths, or hardware details belong in commits or release assets.
+
+## What is new in 0.2.0
+
+- **HUD redesign:** OpenUltron-style three-column command deck with an original emerald Canvas2D particle orb that responds to real state and real microphone level, left transcript, right telemetry, bottom voice dock. Reduced-motion support, compact mode, visible focus states, 8px rail labels, responsive layouts checked at 1440, 1024 and 820 px.
+- **Capabilities & Setup dashboard:** 18 capability rows across Voice & audio, Cloud AI, Personal productivity, Computer control, Accounts & integrations, and Privacy & security, with real statuses (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`), OS settings links, and a real **Test free cloud completion** action.
+- **Connections:** per-provider **Test connection** performs one real completion and reports verified only when the reply contains `OPENEDITH_OK`; live voice catalog only lists voices the configured provider can generate.
+- **Voice pipeline:** continuous PCM capture with AudioWorklet + ScriptProcessor fallback, zero-gain sink, 0.75 s pre-roll ring buffer, WAV encoding, adaptive VAD, watchdog and recovery after focus/visibility/device changes, classified error titles, diagnostics list. Only short speech segments are uploaded to cloud STT; never continuous room audio.
+- **Conversation:** follow-up window starts after response completion (text completion when audible output is off), 5–300 s or unlimited, separate end-of-speech pause, speech started before expiry keeps the window open, watchdog and error recovery, and distinct mic states.
+- **Agent & tools:** 38 tools (was 26), including app launch/activate/quit/list, window list, clipboard, file create/write/move/organize/delete/search, directory/document/spreadsheet creation, shell (approval-gated), web search/fetch, browser open, calendar, reminders, memory forget/list/save, screen capture (opt-in), task list/cancel. Tool-call ID dedupe, max 8 calls per step, loop protection after repeated identical calls, and unverified-claim detection.
+- **Email:** pagination, folders/labels, thread summaries, attachment metadata, drafts, approved send, diagnostics, Gmail and Outlook scopes, keyword expansion (for example Boy Scout searches also use Scouting, Troop 255, camping, patrol meetings, merit badges). No raw unapproved send API exists.
+- **Speech output architecture:** synthesis, audio file, authorization, playback sink queue, and conversation completion events are separate stages. Production queue and sinks are tested with silent/mock sinks; the development guard still blocks playback.
+- **Reliability:** Bun idle timeout raised to 120 s for long reasoning/tool turns; OmniRoute health reflects reachable gateway + built-in free combos while asking for a real completion test; connection test allows enough tokens for reasoning models; installed app data and settings were preserved from 0.1.0.
+- **Security:** OAuth result page HTML escaping, strict source placeholder scan, CSP `script-src 'self'`, safe external URL opener in Tauri with scheme allowlist, microphone/AppleEvents/Calendar usage strings in `Info.plist`, public-repo privacy cleanup, dependency audit clean.
+- **Docs:** Phase 2 directive, security audit, updated API/provider/setup/install/user/troubleshooting docs and requirements registry.
 
 ## Architecture at a glance
 
 ```text
-apps/desktop   Tauri 2 shell: native window, tray, launch-at-login toggle, backend sidecar
-apps/hud       React + Vite HUD: state orb, transcript, approvals, settings, memory, diagnostics
-apps/server    Bun/TypeScript backend: API, conversation machine, agent runtime, providers, tools, memory, email
+apps/desktop   Tauri 2 shell: native window, tray, launch-at-login, safe external URL opener, backend sidecar
+apps/hud       React + Vite HUD: particle orb, transcript, telemetry, capabilities, connections, settings, voice,
+               activity, memory, diagnostics
+apps/server    Bun/TypeScript backend: API, conversation machine, agent runtime, 38 tools, cloud providers,
+               speech input/output, email/OAuth, calendar, memory, tasks, scheduler
 packages/contracts  Shared zod schemas and TypeScript types
-docs           API, setup, install, user, provider, troubleshooting, and requirement registry
+docs           API, setup, install, user guide, providers, troubleshooting, security audit, requirement registry
 scripts        verify.ts (typecheck, tests, build, secret scan, HUD audio check, artifacts)
 ```
-
-Key runtime defaults:
 
 | Item | Value |
 |---|---|
@@ -47,74 +69,68 @@ Key runtime defaults:
 | macOS data directory | `~/Library/Application Support/OpenEdith` |
 | Windows data directory | `%APPDATA%\OpenEdith` |
 | Auth | Per-install bearer token + paired `HttpOnly`, `SameSite=Strict` session cookie |
-| Database | SQLite (`bun:sqlite`) in the data directory |
-| Secrets | macOS Keychain / Windows Credential Manager (in-memory store only in tests) |
-
-See `ARCHITECTURE.md` and `docs/API.md` for details.
+| Secrets | macOS Keychain service `com.openedith.credentials` / Windows Credential Manager |
+| OmniRoute gateway | `http://127.0.0.1:20128` (existing `ultron-free` combo; `edith-free` accepted once created) |
 
 ## Quick start (from source)
 
-Prerequisites: Bun 1.2 or newer (tested with 1.4.5). For the desktop app, also Rust stable and Xcode Command Line Tools on macOS.
+Prerequisites: Bun 1.2+ (tested with 1.4.5). For the desktop build: Rust stable and Xcode Command Line Tools on macOS.
 
 ```bash
 bun install
 bun run typecheck
-bun run test          # 135 backend tests + 19 HUD tests, mocked network, no audio
+bun run test          # 197 backend + 42 HUD tests, mocked network, no audio
 bun run build         # contracts, HUD dist, server binary
 bun run verify        # typecheck + tests + build + secret scan + HUD audio check + artifacts
+bun run desktop:build # macOS .app + DMG (sidecar + HUD + Tauri)
 ```
 
-Run the backend and browser HUD in development:
+Development servers:
 
 ```bash
 bun run dev:server    # http://127.0.0.1:21420
-bun run dev:hud       # http://127.0.0.1:21421  (paste the pairing code printed by the backend)
+bun run dev:hud       # http://127.0.0.1:21421 (paste the pairing code printed by the backend)
 ```
 
-Build the macOS desktop app and DMG:
+## Free cloud AI setup
+
+The verified live path is the local OmniRoute gateway with the existing `ultron-free` combo. OpenEdith also supports direct free keys:
+
+1. Open the installed app and complete pairing (or use the browser HUD).
+2. Go to **Capabilities** and review real statuses; use **Open Connections** for each fix.
+3. In **Connections**, add keys in the OS credential store for NVIDIA NIM (`NVIDIA_API_KEY`), OpenRouter free models (`OPENROUTER_API_KEY`), Groq free tier (`GROQ_API_KEY`), or an OmniRoute gateway key (`OMNIROUTE_API_KEY`). Keys are write-only.
+4. For speech: add a Groq or Deepgram key for cloud STT, and a custom/NVIDIA cloud TTS endpoint. Local speech models are not used.
+5. Press **Test free cloud completion** (Capabilities) or **Test connection** on a provider card. A saved key or loaded dashboard is never reported as verified.
+
+The existing OmniRoute `ultron-free` combo was not modified. The optional `edith-free` combo was not created (the dashboard/API requires authentication); OpenEdith accepts it automatically when present.
+
+Live acceptance check (opt-in, no audio):
 
 ```bash
-bun run desktop:build
-# apps/desktop/src-tauri/target/release/bundle/macos/OpenEdith.app
-# apps/desktop/src-tauri/target/release/bundle/dmg/OpenEdith_0.1.0_aarch64.dmg
-```
-
-The desktop shell starts its own backend sidecar (or uses a healthy OpenEdith backend already on port 21420) and always forces the silent development guard. Launch-at-login is off by default and is never enabled by the build.
-
-## Add free cloud providers
-
-1. Open the app and complete pairing.
-2. Go to **Connections** in the HUD.
-3. Add keys for free providers: NVIDIA NIM (`NVIDIA_API_KEY`), OpenRouter (`OPENROUTER_API_KEY`), Groq (`GROQ_API_KEY`), or an OmniRoute gateway (`OMNIROUTE_API_KEY`, default `http://127.0.0.1:20128`).
-4. Keys are stored in the OS credential store and are never shown again or written to logs.
-
-For OmniRoute, OpenEdith only uses the free combos `edith-free` and `ultron-free`. It never changes the existing `ultron-free` combo. `docs/PROVIDERS.md` explains routing, discovery filtering, STT, and TTS configuration.
-
-Verify live provider connectivity with real requests (opt-in, credential-gated, no audio):
-
-```bash
-EDITH_LIVE_CHECK=1 NVIDIA_API_KEY=... bun run acceptance:live
+EDITH_LIVE_CHECK=1 bun run acceptance:live
 ```
 
 ## Documentation
 
 - `docs/SETUP.md` — development setup, commands, environment variables
-- `docs/INSTALL.md` — install, first run, pairing, rollback, uninstall
-- `docs/USER_GUIDE.md` — HUD, conversation, memory, approvals, tasks, rules
-- `docs/PROVIDERS.md` — free cloud providers, OmniRoute, routing, STT, TTS, live checks
+- `docs/INSTALL.md` — install, first run, pairing, permissions, rollback, uninstall
+- `docs/USER_GUIDE.md` — HUD, conversation, capabilities, connections, settings, tools, privacy
+- `docs/PROVIDERS.md` — free cloud providers, OmniRoute, routing, STT/TTS, live checks
 - `docs/TROUBLESHOOTING.md` — diagnostics, common errors, known limits
 - `docs/API.md` — local HTTP API reference
-- `SECURITY.md`, `PRIVACY.md` — threat model, data flows, deletion limits
+- `SECURITY.md`, `PRIVACY.md`, `docs/PHASE2_SECURITY_AUDIT.md` — threat model, data flows, public-repo audit
 - `IMPLEMENTATION_STATUS.md`, `TASK_BOARD.md`, `ACCEPTANCE_CRITERIA.md`, `TEST_MATRIX.md`, `VERIFICATION_REPORT.md`
 - `docs/requirements.json` — machine-readable requirement registry
 
 ## Known limitations
 
-- Live cloud provider requests, real OAuth email connections, and real speech-to-text were not verified here because no credentials were provided.
-- Windows runtime behavior, the Windows installer, and Windows tests are not verified. Only a CI workflow and conditional code paths exist.
-- Speaker enrollment and enrolled-only wake need a cloud speaker-verification provider and are intentionally disabled with clear errors.
-- The macOS app is ad-hoc signed and not notarized. Gatekeeper may warn on other Macs. Do not bypass Gatekeeper.
-- No audible output is available in this development build. A release-mode guard exists, but audible acceptance testing remains pending user approval.
+- Real microphone capture and wake-word behavior in the installed WKWebView need microphone permission, a cloud STT provider key, and a human speaker. No wake accuracy rate is claimed.
+- Cloud STT/TTS and Gmail/Outlook live OAuth were not verified because no credentials were configured. Fixture mailboxes are clearly labelled.
+- Windows runtime, installer, and tests remain unverified; only CI configuration and conditional code paths exist.
+- Speaker enrollment and enrolled-only wake are unavailable without a cloud voice-verification provider; no fake enrollment is offered.
+- The macOS app is ad-hoc signed and not notarized. Gatekeeper may warn on other Macs; do not bypass Gatekeeper.
+- No audible playback exists in this build. The production playback queue is implemented and tested with silent sinks only.
+- Git history from 0.1.0 still contains a personal email address in the author metadata of two early commits. New commits use a GitHub noreply address; history was not rewritten without user approval (see `docs/PHASE2_SECURITY_AUDIT.md`).
 
 ## License
 

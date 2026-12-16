@@ -11,8 +11,10 @@ The top bar shows connection health: backend, AI gateway, microphone, speech pro
 
 ## Layout and views
 
-- **Rail / navigation:** Assistant, Activity, Memory, Connections, Diagnostics, Settings.
-- **State orb:** reflects the real conversation state from the backend: Standby, Listening, Thinking, Executing tools, Awaiting confirmation, Speaking, Follow-up listening, Recovering from error, Disabled. It does not animate randomly.
+- **Command deck layout:** left **Transcript**, central **emerald particle orb** (original Canvas2D renderer), right **System** telemetry, bottom voice dock and composer, top clock/status chips.
+- **Rail / navigation:** Assistant, Activity, Memory, Connections, Capabilities, Settings, Diagnostics.
+- **State orb:** reflects real backend state (Standby, Wake detected, Listening, Transcribing, Thinking, Executing, Awaiting approval, Responding, Follow-up window, Error) and real microphone input level. It does not animate randomly; it lowers rendering while idle or hidden and honours reduced motion.
+- **Capabilities:** first-time setup and diagnostics hub with 18 capability rows and real statuses (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`). Each row explains what is missing and links to Connections, Settings, or the relevant macOS/Windows settings page. **Test free cloud completion** sends one real prompt and reports the real model, latency, and reply (verified only when the reply is `OPENEDITH_OK`).
 - **Compact mode:** a small window layout for keeping EDITH visible while working.
 - **Themes:** Emerald (default), Ocean, Crimson, Amber, and Mono. **Reduced motion** disables non-essential animation. Both settings apply immediately and persist.
 
@@ -31,7 +33,7 @@ OpenEdith does not bundle a local speech model. Voice input needs a free cloud S
 - NVIDIA (cloud STT base URL + key)
 - Any HTTPS OpenAI-compatible cloud STT base URL
 
-The HUD captures a short utterance from the selected microphone, measures level/noise locally, and sends it to the backend. The backend forwards the audio only to the configured STT provider. Without a provider, the HUD shows a clear "speech recognition is not configured" message instead of failing silently.
+The HUD captures continuous PCM audio locally (AudioWorklet with ScriptProcessor fallback, zero-gain sink, 0.75 s pre-roll ring buffer, adaptive voice activity detection) and uploads **only short speech segments**, never continuous room audio. The backend forwards a segment only to the configured STT provider. Ready toggles and thresholds are shown in the bottom voice dock; **Calibration** opens the detailed voice panel with input meter, noise floor, threshold, pre-roll, wake sensitivity, device selection, and the last 24 recognition diagnostics. Errors are classified as microphone unavailable, permission denied, recorder error, transcription failed, cloud AI unavailable, or task execution failed instead of one generic cloud error. Without a provider, the HUD says speech recognition is not configured and does not upload audio.
 
 Wake phrases:
 
@@ -50,14 +52,14 @@ Speaker recognition: **Anyone can activate** is the default. **Enrolled speakers
 4. If no speech arrives, the state returns to standby.
 5. **Unlimited conversation mode** keeps follow-up listening active until you stop it.
 6. **End-of-speech pause** (default 1200 ms, 300–5000 ms) is separate from follow-up duration: it decides when your sentence is finished.
-7. The follow-up timer starts when the response actually completes, not when generation begins. If you start speaking just before it expires, the timer is cancelled and you can finish.
-8. Every completed follow-up resets the timer and keeps the conversation context.
+7. The follow-up window starts when the response actually completes (text completion when audible output is off), not when generation begins. If you start speaking just before it expires, a short grace period lets you finish and keeps the window open.
+8. Every completed follow-up resets the timer and keeps the conversation context. Provider errors recover to standby after about 1.5 s; a 45 s speech watchdog prevents a stuck "speaking" state.
 
 Stop commands, handled locally without calling a model: **stop listening**, **stop speaking**, **cancel**, **goodbye**, **end conversation**.
 
 If **Interruption (barge-in)** is enabled, speech during a response cancels the active turn; if disabled, a new speech turn is rejected with `speaking_active` until the response finishes.
 
-**No sound is played in this build.** "Speaking" states and voice output settings exist for the release architecture, and TTS synthesis returns a silent file with `playbackAllowed: false`, but the audio guard blocks all playback. Text replies and follow-up timing work normally with voice output disabled.
+**No sound is played in this build.** Synthesis, audio artifact, playback authorization, output queue, and completion events are separate stages (`/api/voice/synthesize`, `/api/voice/playback/cancel`, `voice.synthesis` / `speech.blocked` / `speech.completed` events). TTS synthesis writes a silent file and returns `playbackAllowed: false`; the development audio guard blocks playback through `DevBlockedSink`. Text replies and follow-up timing work normally with voice output disabled. **Test free cloud completion** in Capabilities/Connections proves a real model reply; per-model calls are not required.
 
 ## Approvals and safe tool use
 
@@ -86,11 +88,11 @@ If **Interruption (barge-in)** is enabled, speech during a response cancels the 
 ## Email, calendar, and monitoring rules
 
 - **Fixture mode** (`EDITH_FIXTURES=1` or tests): a synthetic `family.mailbox@example.test` account with 22 messages from `*.example.test`. Searching "scout" expands to Boy Scouts, Scouting, Troop 255, Patrol, Camping trip, Merit badges, and Court of Honor and returns 10 matching messages across the mailbox, not only the latest ten.
-- **Real accounts:** connect Gmail or Outlook through OAuth in **Connections**. This needs your own OAuth client ID/secret stored first (see `docs/PROVIDERS.md`). OpenEdith never asks for your raw email password. Multiple accounts are supported; each search resolves or uses the selected account.
-- Email search reports distinct states: `ok`, `incomplete` (truncated or more pages remain), `no_results`, `no_account`, and errors such as auth/rate-limit/provider failures.
+- **Real accounts:** connect Gmail or Outlook through OAuth in **Connections** (the authorization page opens in your default browser through an allowlisted OS opener). This needs your own OAuth client ID/secret stored first (see `docs/PROVIDERS.md`). OpenEdith never asks for your raw email password. Multiple accounts are supported; each search resolves or uses the selected account.
+- Email search reports distinct states: `ok`, `incomplete` (truncated or more pages remain), `no_results`, `no_account`, and errors such as auth/rate-limit/provider failures. Email tools also cover thread summaries, folder/label views, attachment metadata, draft creation, and approved send. There is no raw send API: sending always requires one-time approval of the exact message.
 - Email content is hidden from cloud models unless **Share email content with cloud models** is enabled. With it off, email tools are not offered to the model.
 - **Monitoring rules:** choose an account, keywords and/or senders, optional exclusions and interval (5–1440 min), quiet-hours respect, and enable/pause. Rule runs produce notifications (silent — `silent: true`) and suppress duplicates. You can run a rule manually, edit it, pause it, or delete it. Rules need at least one keyword or sender and a connected account.
-- **Calendar:** `calendar_upcoming` and reminders exist; live calendar provider sync depends on authorized accounts.
+- **Calendar:** `calendar_upcoming` and `GET /api/calendar/upcoming` read connected provider calendars, with a macOS Calendar AppleScript fallback where permission is granted; without a connected account they return a clear not-connected state without prompting the OS. Reminders and tasks are also available as tools.
 
 ## Tasks and notifications
 
@@ -118,14 +120,15 @@ Groups include:
 
 ## Keyboard and accessibility
 
-- All controls are standard HTML buttons/inputs with labels; focus order follows the layout.
-- Reduced-motion mode removes non-essential animation.
+- All controls are standard HTML buttons/inputs with labels; nav items expose full names to assistive technology and visible 8 px labels; focus order follows the layout.
+- Reduced-motion mode removes non-essential animation, including orb motion.
 - Themes include a monochrome high-contrast option.
 - The approval dialog is modal and traps attention until approved, denied, or expired.
 
 ## Known limitations for users
 
 - This build is silent. Do not expect spoken replies.
-- Live AI replies need at least one free provider key or a running OmniRoute gateway. Without one, EDITH reports the real connectivity error.
-- Real email OAuth, live calendar sync, live STT/TTS, speaker enrollment, and Windows behavior are not verified in this milestone.
+- Live AI replies need at least one free provider key or a running OmniRoute gateway. On the build machine, chat/streaming/reasoning/tool calling/multistep worked live through the existing OmniRoute `ultron-free` combo. Without a provider, EDITH reports the real connectivity error.
+- Cloud STT/TTS, live Gmail/Outlook OAuth, live calendar sync, speaker enrollment, real microphone wake flow in the installed app, and Windows behavior are not verified in this milestone. Speaker recognition is shown as unavailable instead of faking enrollment.
 - Screen capture is opt-in and never continuous; captures are not sent to cloud models without a separate approval.
+- Settings and conversations are kept on upgrade; installed 0.2.0 preserved the 0.1.0 data directory.

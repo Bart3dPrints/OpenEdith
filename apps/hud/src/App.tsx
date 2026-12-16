@@ -34,10 +34,10 @@ import { ToastStack } from "./components/Toast";
 import { Rail } from "./components/Rail";
 import { TopBar } from "./components/TopBar";
 import { AssistantView } from "./components/AssistantView";
-import { StatusPanel } from "./components/StatusPanel";
 import { MemoryView } from "./components/MemoryView";
 import { ActivityView } from "./components/ActivityView";
 import { ConnectionsView } from "./components/ConnectionsView";
+import { CapabilitiesView } from "./components/CapabilitiesView";
 import { SettingsView } from "./components/SettingsView";
 import { DiagnosticsView } from "./components/DiagnosticsView";
 
@@ -933,7 +933,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell" data-compact={compact ? "true" : "false"}>
+    <div className="hud-shell" data-compact={compact ? "true" : "false"}>
       <Rail
         view={view}
         onNavigate={setView}
@@ -943,7 +943,7 @@ export default function App() {
         guardBlocked={guardBlocked}
         pendingApprovals={pendingApprovalsCount}
       />
-      <div className="workspace">
+      <div className="hud-workspace">
         <TopBar
           view={view}
           status={status}
@@ -952,48 +952,39 @@ export default function App() {
           eventStreamConnected={eventStreamConnected}
           pendingApprovals={pendingApprovalsCount}
           onNavigate={setView}
+          now={now}
         />
         {view === "assistant" ? (
-          <div className="assistant-layout">
-            <AssistantView
-              status={status}
-              state={conversationState}
-              messages={messages}
-              pending={pending}
-              draft={draft}
-              now={now}
-              followUpDeadline={followUpDeadline}
-              settings={settings}
-              voice={voice}
-              wakeEvents={wakeEvents}
-              onDraftChange={setDraft}
-              onSend={(text) => sendText(text, "text")}
-              onCancel={() => void cancelTurn()}
-              onStopListening={() => void stopListening()}
-              onNewChat={() => void newChat()}
-              patchSettings={patchSettings}
-              onToast={pushToast}
-            />
-            {!compact && (
-              <StatusPanel
-                status={status}
-                state={conversationState}
-                now={now}
-                followUpDeadline={followUpDeadline}
-                settings={settings}
-                voice={voice}
-                version={activityVersion}
-                onNavigate={setView}
-                onToast={pushToast}
-              />
-            )}
-          </div>
+          <AssistantView
+            status={status}
+            state={conversationState}
+            messages={messages}
+            pending={pending}
+            draft={draft}
+            now={now}
+            followUpDeadline={followUpDeadline}
+            settings={settings}
+            voice={voice}
+            wakeEvents={wakeEvents}
+            activityVersion={activityVersion}
+            showTelemetry={!compact}
+            onDraftChange={setDraft}
+            onSend={(text) => sendText(text, "text")}
+            onCancel={() => void cancelTurn()}
+            onStopListening={() => void stopListening()}
+            onNewChat={() => void newChat()}
+            patchSettings={patchSettings}
+            onToast={pushToast}
+            onNavigate={setView}
+          />
         ) : view === "memory" ? (
           <MemoryView onToast={pushToast} onNavigate={setView} />
         ) : view === "activity" ? (
           <ActivityView version={activityVersion} onToast={pushToast} onNavigate={setView} />
         ) : view === "connections" ? (
           <ConnectionsView version={connectionsVersion} onToast={pushToast} onRefreshStatus={refreshStatus} />
+        ) : view === "capabilities" ? (
+          <CapabilitiesView onNavigate={setView} onToast={pushToast} />
         ) : view === "settings" ? (
           <SettingsView
             envelope={settingsEnvelope}

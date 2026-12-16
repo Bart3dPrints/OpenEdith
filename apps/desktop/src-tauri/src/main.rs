@@ -329,6 +329,42 @@ fn set_launch_at_login(app: AppHandle, enabled: bool) -> Result<(), String> {
     }
 }
 
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let target = url.trim().to_string();
+    let allowed_scheme = target.starts_with("https://")
+        || target.starts_with("x-apple.systempreferences:")
+        || target.starts_with("ms-settings:");
+    let unsafe_chars = target
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '&' | '|' | '<' | '>' | '^' | '%' | '`'));
+    if !allowed_scheme || unsafe_chars || target.len() > 2048 {
+        return Err("This link is not allowed.".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/open")
+            .arg(&target)
+            .spawn()
+            .map_err(|error| format!("Could not open link: {error}"))?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &target])
+            .spawn()
+            .map_err(|error| format!("Could not open link: {error}"))?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&target)
+            .spawn()
+            .map_err(|error| format!("Could not open link: {error}"))?;
+    }
+    Ok(())
+}
+
 fn handle_menu_event(app: &AppHandle, id: &str) {
     match id {
         "show" => show_window(app),
@@ -410,7 +446,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_api_connection,
-            set_launch_at_login
+            set_launch_at_login,
+            open_external_url
         ])
         .setup(|app| {
             build_tray(app)?;

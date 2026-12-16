@@ -17,6 +17,9 @@ import {
 
 const MODEL_DISCOVERY_TTL_MS = 5 * 60_000;
 const OMNIROUTE_ALLOWED_COMBOS = ["edith-free", "ultron-free"];
+// Built-in fallback combos advertised when OmniRoute model discovery needs a key.
+// Only combos known to exist belong here; edith-free is accepted when discovery lists it.
+const OMNIROUTE_BUILTIN_COMBOS = ["ultron-free"];
 
 function isNonChatModel(id: string): boolean {
   const lower = id.toLowerCase();
@@ -94,7 +97,7 @@ export class ProviderRegistry {
         keySecret: "provider.omniroute.apiKey",
         baseUrlSecret: "provider.omniroute.baseUrl",
         envBaseUrl: "OMNIROUTE_URL",
-        defaultModels: [...OMNIROUTE_ALLOWED_COMBOS],
+        defaultModels: [...OMNIROUTE_BUILTIN_COMBOS],
         requiresKey: false,
         freeOnly: true,
         healthUrlPath: "/api/health",

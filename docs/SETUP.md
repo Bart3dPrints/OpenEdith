@@ -10,17 +10,17 @@
 | Xcode Command Line Tools | macOS | Desktop shell only |
 | Visual Studio Build Tools + WebView2 | Windows | Windows desktop shell only |
 
-Hardware used for verification: Apple M5 Pro, 24 GiB RAM, macOS 26.6.2 (arm64).
+Verified on macOS 26.6.2 (arm64) with Bun 1.4.5 and Rust 1.99.1. Hardware details are intentionally omitted.
 
 ## Install and verify
 
 ```bash
-git clone <private-repo-url> OpenEdith
+git clone https://github.com/Bart3dPrints/OpenEdith.git
 cd OpenEdith
 bun install
 bun install --cwd apps/desktop        # desktop shell dependencies (only needed for desktop builds)
 bun run typecheck                     # contracts + server + HUD
-bun run test                          # 135 backend tests + 19 HUD tests (mocked network, no audio)
+bun run test                          # 197 backend tests (13 files) + 42 HUD tests (4 files); mocked network, no audio
 bun run build                         # contracts, HUD dist, standalone server binary
 bun run verify                        # full pipeline incl. secret scan, HUD audio check, artifacts
 ```
@@ -71,8 +71,8 @@ Never commit `.env`, keys, the data directory, or logs. `.gitignore` excludes th
 
 ## Tests and fixtures
 
-- Backend tests: `apps/server/tests/*.test.ts` — Bun test runner, `bun:test`. They use a temporary home directory, an in-memory SQLite database, a `FakeClock`, a `MemorySecretStore`, and a mocked `fetch` (`tests/helpers.ts`). No real network calls, no audio, no Keychain access.
-- HUD tests: `apps/hud/src/lib/*.test.ts` — Vitest, pure functions only.
+- Backend tests: `apps/server/tests/*.test.ts` — Bun test runner, `bun:test`, 13 files (197 tests). They use a temporary home directory, an in-memory SQLite database, a `FakeClock`, a `MemorySecretStore`, and a mocked `fetch` (`tests/helpers.ts`). No real network calls, no audio, no Keychain access. `tools.test.ts` exercises real temporary files inside a throwaway home directory.
+- HUD tests: `apps/hud/src/lib/*.test.ts` — Vitest, 4 files (42 tests): formatting, SSE, orb engine, voice pipeline helpers (capture, VAD, WAV, pre-roll, recovery/error classification).
 - Synthetic email fixture: 22 clearly fake messages from `*.example.test` / `@example.test`, enabled only with `EDITH_FIXTURES=1` or in tests.
 - Audio fixtures: generated in-memory PCM/WAV data in `tests/voice-guard.test.ts` (never played).
 
@@ -96,10 +96,12 @@ apps/server/src/api            HTTP handler (all /api routes)
 apps/server/src/conversation   finite-state machine and conversation service
 apps/server/src/integrations   email (fixture, Gmail, Outlook), OAuth, scheduler, calendar, mail tools
 apps/server/src/memory         memory service and explicit commands
-apps/server/src/providers      free-only registry, router, OpenAI-compatible client
+apps/server/src/providers      free-only registry, router, OpenAI-compatible client, connection test
+apps/server/src/capabilities   capability report and status service
+apps/server/src/voice/output.ts  speech output queue, authorization, silent/blocked sinks, events
 apps/server/src/security       auth, permissions/approvals, path guard, secrets, SSRF guard
 apps/server/src/tools          typed tool registry and built-in tools
-apps/server/src/voice          audio guard, noise analysis, wake matching, STT, TTS
+apps/server/src/voice          audio guard, noise analysis, wake matching, STT, TTS, speech output
 apps/server/tests              automated backend tests
 apps/hud/src                   React HUD components, hooks, libs
 apps/desktop/src-tauri         Rust shell (tray, menu, sidecar, autostart)
@@ -110,4 +112,4 @@ scripts/verify.ts              verification pipeline
 
 ## Rules for contributors
 
-Read `AGENTS.md` first. Do not add local AI models, paid provider fallbacks, audible output, or automatic uploads. Run `bun run verify` before committing.
+Read `AGENTS.md` first. Do not add local AI models, paid provider fallbacks, audible output, or automatic uploads. The repository is public: never commit secrets, personal paths, hardware details, or private email content. Run `bun run verify` before committing.

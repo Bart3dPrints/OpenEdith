@@ -1,10 +1,10 @@
 # Security Policy and Threat Model
 
-OpenEdith is a local-first desktop assistant. This document describes the security boundaries that are implemented in version 0.1.0 and the limitations that remain. Automated tests cover the controls listed as verified; live-provider and Windows behavior are unverified.
+OpenEdith is a local-first desktop assistant. This document describes the security boundaries that are implemented in version 0.2.0 and the limitations that remain. Automated tests cover the controls listed as verified; live free-cloud AI via the local OmniRoute `ultron-free` combo was verified live on 2026-12-16, while direct provider keys, cloud speech, live OAuth email, and Windows behavior remain unverified. The Phase 2 public-repository audit is in `docs/PHASE2_SECURITY_AUDIT.md`.
 
 ## Reporting a vulnerability
 
-Open an issue in the private repository or contact the repository owner directly. Do not include real credentials, tokens, personal email contents, or private file contents in reports. Include the version, the endpoint or tool, and a minimal reproduction with synthetic data.
+The repository is public: open a minimal issue in the public issue tracker, or use GitHub private vulnerability reporting / contact the repository owner directly when the report contains sensitive details. Do not include real credentials, tokens, personal email contents, or private file contents in reports. Include the version, the endpoint or tool, and a minimal reproduction with synthetic data.
 
 ## Assets and trust boundaries
 
@@ -60,8 +60,10 @@ Open an issue in the private repository or contact the repository owner directly
 ## Input and platform safety
 
 - `PathGuard` uses `realpath` resolution, rejects NUL bytes and traversal outside the home directory, blocks symlink escapes, and refuses sensitive paths such as `~/.ssh`, `~/.aws`, `~/.gnupg`, `.env*`, private keys, keychains, and the OpenEdith data directory.
-- The HUD does not use `dangerouslySetInnerHTML`; React escapes rendered text. The Tauri CSP allows only self, local IPC, and loopback backend origins; no remote scripts.
-- The OAuth callback page sets `Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff`.
+- The HUD does not use `dangerouslySetInnerHTML`; React escapes rendered text. The Tauri CSP sets `script-src 'self'` (no `'unsafe-inline'` scripts) and allows only self, local IPC, and loopback backend origins; no remote scripts.
+- The OAuth callback page sets `Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff`; the result message is HTML-escaped.
+- External links from the HUD use the Tauri `open_external_url` command, which accepts only allowlisted schemes (`https://`, `x-apple.systempreferences:`, `ms-settings:`), rejects unsafe characters and long URLs, and opens them with the OS default handler. No arbitrary shell command is accepted.
+- `apps/desktop/src-tauri/Info.plist` declares `NSMicrophoneUsageDescription`, `NSAppleEventsUsageDescription`, `NSCalendarsUsageDescription`, and `NSRemindersUsageDescription`; macOS prompts the user and OpenEdith never grants permissions itself.
 
 ## Audio guard
 
@@ -71,7 +73,11 @@ Open an issue in the private repository or contact the repository owner directly
 
 ## Known limitations and residual risks
 
-- Live-provider and OS-level behaviors are not verified in this build: NVIDIA/OpenRouter/OmniRoute requests, Keychain access on a real desktop run, and Windows Credential Manager.
+- Live direct-provider requests (NVIDIA/OpenRouter/Groq keys), cloud STT/TTS, live Gmail/Outlook OAuth, real microphone capture in the installed WKWebView, Keychain entry read-back, and Windows Credential Manager are not verified in this build. OmniRoute `ultron-free` free-cloud chat/tools were verified live.
+- `safeFetch` resolves hostnames and then fetches; a DNS-rebinding TOCTOU gap remains for custom cloud base URLs. Cloud endpoints must be HTTPS; do not point custom base URLs at untrusted domains.
+- Keychain values are passed to the macOS `security` CLI as process arguments during read/write, which can be visible to the same user's process list for a moment. This is a local single-user residual risk.
+- GitHub secret scanning and Dependabot alerts are currently disabled on the public repository; GitHub Actions are pinned by tags rather than commit SHAs.
+- Two 0.1.0 commits contain a personal email address in the author field of the public history. Removing it requires a history rewrite with explicit user approval; new commits use a GitHub noreply address.
 - The macOS app is ad-hoc signed and not notarized. Gatekeeper may block distribution to other machines.
 - `shell_run` after explicit approval executes a real command with the user's privileges. The dangerous-command filter is heuristic and cannot prove a command is safe; approval shows the exact command.
 - Local data (SQLite, settings, logs, TTS cache) is protected by file permissions and full-disk encryption if enabled, not by application-level encryption. Use FileVault / BitLocker for at-rest protection.
@@ -83,4 +89,25 @@ Open an issue in the private repository or contact the repository owner directly
 
 - Runtime dependencies are intentionally small: `zod` on the server, React/Vite on the HUD, Tauri 2 on the desktop shell, all with permissive licenses. Lockfiles are committed (`bun.lock`, `Cargo.lock`).
 - CI includes `dependency-review-action` on pull requests and a secret scan job.
-- No dependency audit was run against the network during this offline build; run `bun audit` (when online) and `cargo audit` before a public release.
+- `bun audit` was run on 2026-12-16: 0 vulnerabilities in 144 packages. `cargo audit` was unavailable in this environment; run it in CI or locally before release.
+- Phase 2 secret scan (`scripts/verify.ts`) covered 161 tracked text files with 0 real-secret findings and scans source files strictly (no placeholder exemptions in source).
+
+## Phase 2 public-repository audit summary
+
+The full report is `docs/PHASE2_SECURITY_AUDIT.md`. Key results and actions:
+
+| Item | Status |
+|---|---|
+| Real secrets/tokens/private keys/databases in tracked files or full history | None found |
+| Unescaped OAuth result message | Fixed (`oauth.ts` escapes message; CSP unchanged) |
+| Tauri CSP inline scripts | Fixed (`script-src 'self'`) |
+| External URL opening from HUD | Hardened with allowlisted Tauri command |
+| `scripts/verify.ts` placeholder exemptions too broad | Fixed: strict source scan; placeholders only in tests/fixtures/docs |
+| Personal path/hardware details in tracked docs | Removed from `AGENTS.md`, `IMPLEMENTATION_STATUS.md`, `VERIFICATION_REPORT.md`, `docs/INSTALL.md`, `docs/SETUP.md`, `docs/requirements.json` |
+| Personal email in 0.1.0 commit author metadata | Open — history not rewritten without user approval; new commits use GitHub noreply; enable GitHub email privacy |
+| GitHub secret scanning / Dependabot alerts | Disabled (API 404/403); enable in repository settings |
+| Workflows pinned by tag instead of SHA | Residual; move to commit SHAs when updating CI |
+| `safeFetch` DNS-rebinding TOCTOU | Residual; documented |
+| Keychain `security` argv exposure | Residual; documented |
+| `bun audit` | 0 vulnerabilities (144 packages) |
+| `cargo audit` | Not installed/available; run in CI |

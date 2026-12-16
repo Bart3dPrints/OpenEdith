@@ -53,6 +53,23 @@ export async function tauriInvoke<T>(command: string, args?: Record<string, unkn
   return invoke<T>(command, args);
 }
 
+const EXTERNAL_URL_PATTERN = /^(?:https:\/\/|x-apple\.systempreferences:|ms-settings:)/i;
+
+/** Open an allowlisted external link or OS settings page. Uses the native opener inside Tauri. */
+export async function openExternalUrl(url: string): Promise<boolean> {
+  const target = url.trim();
+  if (!EXTERNAL_URL_PATTERN.test(target)) return false;
+  if (detectTauri()) {
+    try {
+      await tauriInvoke<null>("open_external_url", { url: target });
+      return true;
+    } catch {
+      // Fall through to a regular webview window if the native opener is unavailable.
+    }
+  }
+  return Boolean(window.open(target, "_blank", "noopener,noreferrer"));
+}
+
 export function buildUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
   return `${connection.baseUrl}${path.startsWith("/") ? path : `/${path}`}`;

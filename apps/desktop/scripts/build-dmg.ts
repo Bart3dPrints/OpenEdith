@@ -23,7 +23,7 @@ const config = JSON.parse(readFileSync(join(tauriDir, "tauri.conf.json"), "utf8"
   version?: string;
 };
 const productName = config.productName ?? "OpenEdith";
-const version = config.version ?? "0.1.0";
+const version = config.version ?? "0.2.0";
 const arch = process.arch === "arm64" ? "aarch64" : "x64";
 
 const appPath = join(tauriDir, "target", "release", "bundle", "macos", `${productName}.app`);

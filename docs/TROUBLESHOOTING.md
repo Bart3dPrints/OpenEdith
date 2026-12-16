@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with **Diagnostics** in the HUD or `GET /api/diagnostics` with the bearer token. Warnings are specific: missing provider keys, offline OmniRoute, missing STT/TTS, or blocked speaker mode. They never blame the cloud for a microphone problem.
+Start with **Capabilities** (first-time setup and diagnostics) or **Diagnostics** in the HUD, or `GET /api/diagnostics` / `GET /api/capabilities` with the bearer token. Each capability row reports the real status (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`) and an action. Warnings never blame the cloud for a microphone problem.
 
 ## No sound is played
 
@@ -16,9 +16,10 @@ This is expected in the development build. `AudioOutputGuard` blocks all playbac
 ## "No free cloud chat provider is online" / provider errors
 
 - Add a free key in **Connections** (NVIDIA, OpenRouter, Groq) or start your OmniRoute gateway and set `provider.omniroute.baseUrl` if it is not `http://127.0.0.1:20128`.
-- A gateway health endpoint answering does not prove chat works. Press **Test** in Connections or run `EDITH_LIVE_CHECK=1 bun run acceptance:live` (see `docs/PROVIDERS.md`).
+- A gateway health endpoint answering does not prove chat works. Press **Test connection** in Connections or **Test free cloud completion** in Capabilities (real request, reports model/latency/reply; verified only on `OPENEDITH_OK`), or run `EDITH_LIVE_CHECK=1 bun run acceptance:live` (see `docs/PROVIDERS.md`).
 - `model_not_allowed` means the model is not free or not an allowed combo. `manual_model_unavailable` means the manual selection is not in the free catalog. `all_providers_failed` means every free candidate failed; the message includes the last real errors.
-- OmniRoute `/v1/models` may return 401 without a gateway API key; OpenEdith still lists the built-in `edith-free` and `ultron-free` combo candidates.
+- OmniRoute `/v1/models` may return 401 without a gateway API key while chat still serves `ultron-free` on loopback. OpenEdith reports the gateway online with built-in combo `ultron-free` and asks for a real completion test; `edith-free` appears only when created/discovered.
+- `empty_completion` from a reasoning model: earlier connection tests used a tiny token budget that hidden reasoning consumed. Connection tests now allow 320 tokens (live check 400–800) before declaring an empty response.
 - Remote OmniRoute URLs must be HTTPS. Plain HTTP is accepted only on loopback.
 - A custom cloud base URL must be HTTPS and public; loopback or private addresses are rejected to prevent using local model servers.
 
@@ -30,7 +31,11 @@ This is expected in the development build. `AudioOutputGuard` blocks all playbac
 | `stt_auth_error` (502) | Wrong or expired STT key | Replace the key in Connections |
 | `stt_rate_limited` (429) | Free-tier rate limit | Wait or switch provider |
 | `invalid_audio` / `empty_audio` (400) | Empty or malformed recording | Check microphone permission and retry; the backend rejects invalid base64 before calling the provider |
-| HUD says microphone capture is not supported | Browser/WebView lacks `getUserMedia` or AudioContext | Grant microphone permission; use the desktop app or a Chromium-based browser |
+| `microphone_permission_denied` | macOS/Windows denied microphone access to OpenEdith | Open **Capabilities → Open microphone settings**, enable OpenEdith for Microphone, then start the mic again |
+| `microphone_disconnected` / `microphone_unavailable` | Selected input device vanished or none exists | Pick another input in the voice panel; the HUD restarts capture on device change |
+| HUD says microphone capture is not supported | Browser/WebView lacks `getUserMedia` or AudioContext | Grant microphone permission; use the installed desktop app or a Chromium-based browser |
+| No diagnostics or a stuck meter | Recorder paused, hidden window throttled, or upstream error | Open the **Calibration** panel and review the last 24 diagnostics entries; the HUD auto-restarts the mic when listening resumes |
+| Microphone shows `Off` during a follow-up window after a text turn | Local capture is not active; the backend voice session is waiting | This is intentional and honest; enable the microphone to speak follow-ups |
 | Wake phrase ignored | Transcript differs or sensitivity is low | Check wake history in the voice panel; raise **wake sensitivity**; ensure the phrase is in **Wake phrases** |
 | "Enrolled-speaker-only activation is enabled…" (409) | No cloud speaker-verification provider exists | Switch Speaker recognition to **Anyone** or enable **Guest mode** |
 | Speech during reply rejected with `speaking_active` | Barge-in is disabled | Enable **Interruption (barge-in)** or wait for the reply |
@@ -61,7 +66,7 @@ The wake detector matches cloud STT transcripts, not raw audio. It does not work
 - credential and secret locations (`~/.ssh`, `~/.aws`, `~/.gnupg`, `.env*`, `*.pem`, `*.key`, keychains),
 - the OpenEdith application data directory.
 
-Use a path inside Documents, Desktop, or a project folder under home.
+Use a path inside Documents, Desktop, or a project folder under home. The OS temporary directory (`/tmp`, `/var/folders/...`) is intentionally outside the allowed root, so `file_list` on such a path returns `path_blocked`. The live check creates its tool workspace under a temporary hidden folder in your home directory and deletes it afterwards; the app data directory stays blocked from tools.
 
 ## Memory problems
 
@@ -86,7 +91,7 @@ Invalid values return 422 `invalid_settings` or `invalid_request` with details. 
 
 - `bun run build` needs Bun 1.2+; server binary appears at `apps/server/dist/edith-server`.
 - `bun run desktop:build` needs Rust stable and Xcode Command Line Tools on macOS. The sidecar must exist in `apps/desktop/src-tauri/binaries/` (the build script creates it).
-- DMG creation uses `hdiutil` directly (no Finder automation) and writes `OpenEdith_0.1.0_aarch64.dmg`.
+- DMG creation uses `hdiutil` directly (no Finder automation) and writes `OpenEdith_0.2.0_aarch64.dmg`.
 - macOS Gatekeeper warnings on other Macs are expected: the app is ad-hoc signed and not notarized. Do not bypass Gatekeeper; obtain proper signing credentials for distribution.
 - Windows: no Windows verification was performed in this milestone. CI defines `desktop-windows`; run it or build on Windows 10/11 with Visual Studio Build Tools and WebView2.
 

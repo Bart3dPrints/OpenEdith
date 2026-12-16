@@ -13,7 +13,7 @@ import {
   Unplug,
 } from "lucide-react";
 import type { EmailAccountView, EmailMessage, EmailSearchResult, ProviderModel } from "@openedith/contracts";
-import { apiRequest, describeError, errorCode } from "../lib/api";
+import { apiRequest, describeError, errorCode, openExternalUrl } from "../lib/api";
 import { formatDateTime, formatLatency, humanizeToken, pretty, truncate } from "../lib/format";
 import type { ProviderBundle, ToastItem } from "../lib/ui";
 
@@ -21,6 +21,14 @@ interface ConnectionsViewProps {
   version: number;
   onToast: (toast: Omit<ToastItem, "id">) => void;
   onRefreshStatus: () => Promise<void>;
+}
+
+interface ProviderTestResult {
+  ok: boolean;
+  model?: string;
+  latencyMs?: number;
+  textPreview?: string;
+  error?: { code: string; message: string };
 }
 
 interface SecretFieldProps {
@@ -119,7 +127,7 @@ const PROVIDER_KEY_LABELS: Record<string, { name: string; label: string; placeho
     name: "provider.omniroute.apiKey",
     label: "OmniRoute API key",
     placeholder: "Enter the gateway client key (if required)",
-    hint: "The gateway at http://127.0.0.1:20128 exposes free combos. Create an OmniRoute dashboard key if its /v1 endpoint requires authentication. Runtime code only allows edith-free and ultron-free combos.",
+    hint: "The gateway at http://127.0.0.1:20128 exposes free combos. Create an OmniRoute dashboard key if its /v1 endpoint requires authentication. Runtime code accepts only free combos: the existing ultron-free combo now, and edith-free once you create it in OmniRoute.",
   },
   nvidia: {
     name: "provider.nvidia.apiKey",
@@ -173,6 +181,9 @@ export function ConnectionsView({ version, onToast, onRefreshStatus }: Connectio
     textPreview?: string;
     error?: { code: string; message: string };
   } | null>(null);
+
+  const [providerTesting, setProviderTesting] = useState<string | null>(null);
+  const [providerResults, setProviderResults] = useState<Record<string, ProviderTestResult>>({});
 
   const [oauthBusy, setOauthBusy] = useState<string | null>(null);
   const [oauthInfo, setOauthInfo] = useState<{ provider: string; authUrl?: string; error?: string } | null>(null);
@@ -261,6 +272,31 @@ export function ConnectionsView({ version, onToast, onRefreshStatus }: Connectio
       onToast({ kind: "error", title: "Live completion failed", message: failure.error.message });
     } finally {
       setTesting(false);
+    }
+  }
+
+  async function runProviderTestFor(providerId: string) {
+    setProviderTesting(providerId);
+    setProviderResults((current) => {
+      const next = { ...current };
+      delete next[providerId];
+      return next;
+    });
+    try {
+      const result = await apiRequest<ProviderTestResult>("/api/providers/test", { method: "POST", body: { providerId } });
+      setProviderResults((current) => ({ ...current, [providerId]: result }));
+      if (result.ok) {
+        onToast({ kind: "success", title: "Live completion succeeded", message: result.model ? `${providerId} → ${result.model}` : providerId });
+      } else {
+        onToast({ kind: "error", title: "Live completion failed", message: result.error?.message ?? "The provider returned an error." });
+      }
+      await loadProviders(false);
+    } catch (caught) {
+      const failure: ProviderTestResult = { ok: false, error: { code: errorCode(caught), message: describeError(caught) } };
+      setProviderResults((current) => ({ ...current, [providerId]: failure }));
+      onToast({ kind: "error", title: "Live completion failed", message: failure.error?.message ?? "The provider test failed." });
+    } finally {
+      setProviderTesting(null);
     }
   }
 
@@ -434,6 +470,37 @@ export function ConnectionsView({ version, onToast, onRefreshStatus }: Connectio
                       <dd>{formatDateTime(provider.lastCheckedAt)}</dd>
                     </div>
                   </dl>
+                  <div className="provider-test-row">
+                    <button
+                      className="btn btn--ghost btn--small"
+                      type="button"
+                      onClick={() => void runProviderTestFor(provider.id)}
+                      disabled={providerTesting === provider.id || testing || loading}
+                    >
+                      {providerTesting === provider.id ? "Testing…" : "Test connection"}
+                    </button>
+                    <span className="field-hint">Sends one tiny live completion to a free model on this provider.</span>
+                  </div>
+                  {providerResults[provider.id] && (
+                    <div className={`test-result ${providerResults[provider.id]!.ok ? "test-result--ok" : "test-result--error"}`} role="status">
+                      <div className="test-result-head">
+                        {providerResults[provider.id]!.ok ? <Check size={15} aria-hidden="true" /> : <Unplug size={15} aria-hidden="true" />}
+                        <strong>{providerResults[provider.id]!.ok ? "Live completion succeeded" : "Live completion failed"}</strong>
+                        {providerResults[provider.id]!.model && <code>{providerResults[provider.id]!.model}</code>}
+                        {providerResults[provider.id]!.latencyMs !== undefined && (
+                          <span className="muted-small">{formatLatency(providerResults[provider.id]!.latencyMs)}</span>
+                        )}
+                      </div>
+                      {providerResults[provider.id]!.ok ? (
+                        <p className="test-preview">{providerResults[provider.id]!.textPreview || "(empty response text — check the model output)"}</p>
+                      ) : (
+                        <p className="inline-error">
+                          {providerResults[provider.id]!.error?.code ? `${providerResults[provider.id]!.error!.code}: ` : ""}
+                          {providerResults[provider.id]!.error?.message ?? "Unknown provider error"}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {keyInfo && (
                     <SecretField
                       name={keyInfo.name}
@@ -643,9 +710,17 @@ export function ConnectionsView({ version, onToast, onRefreshStatus }: Connectio
                     refresh accounts. The provider redirects to the local loopback callback.
                   </p>
                   <div className="inline-actions">
-                    <a className="btn btn--primary btn--small" href={oauthInfo.authUrl} target="_blank" rel="noopener noreferrer">
+                    <button
+                      className="btn btn--primary btn--small"
+                      type="button"
+                      onClick={() => {
+                        void openExternalUrl(oauthInfo.authUrl ?? "").then((opened) => {
+                          if (!opened) onToast({ kind: "error", title: "Could not open authorization page", message: "The authorization URL was rejected or the browser could not be opened." });
+                        });
+                      }}
+                    >
                       Open authorization page <ExternalLink size={14} aria-hidden="true" />
-                    </a>
+                    </button>
                     <code className="oauth-url">{truncate(oauthInfo.authUrl ?? "", 120)}</code>
                   </div>
                 </>

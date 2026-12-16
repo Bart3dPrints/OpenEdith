@@ -17,6 +17,7 @@ import type { Settings, WakeEvent } from "@openedith/contracts";
 import { apiRequest, describeError } from "../lib/api";
 import { formatClock, humanizeToken, truncate } from "../lib/format";
 import type { VoiceController } from "../hooks/useVoice";
+import { classifyVoiceError } from "../lib/voice";
 import type { ToastItem } from "../lib/ui";
 import { captureStateLabel } from "./voiceUi";
 
@@ -107,6 +108,8 @@ export function VoicePanel({ voice, settings, wakeEvents, patchSettings, onToast
   const thresholdPercent = Math.min(100, Math.round(Math.sqrt(Math.max(0, level.threshold) * 14) * 100));
   const micBusy = voice.state === "requesting";
   const stateLabel = captureStateLabel(voice.state, Boolean(voice.micEnabled), settings?.noiseHandling ?? "auto");
+  const errorDisplay = voice.error ? (voice.errorInfo ?? classifyVoiceError(voice.error.code, voice.error.message)) : null;
+  const recentDiagnostics = [...voice.diagnostics].slice(-12).reverse();
   const currentMic = settings?.microphoneId || "default";
   const deviceOptions = voice.devices.length > 0 ? voice.devices : [{ deviceId: "default", label: "System default microphone" }];
   const hasCurrent = deviceOptions.some((device) => device.deviceId === currentMic);
@@ -134,10 +137,10 @@ export function VoicePanel({ voice, settings, wakeEvents, patchSettings, onToast
           <div className="voice-status-top">
             <span className="voice-state-label">
               <span className={`dot ${voice.micEnabled ? "dot--live" : "dot--muted"}`} />
-              {voice.micEnabled ? (voice.level.speaking ? "Speech detected" : stateLabel) : "Microphone off"}
+              {voice.micEnabled ? (voice.level.speaking ? "Speech detected — capturing" : stateLabel) : "Microphone off"}
             </span>
             <span className="voice-engine-tag">
-              <Radio size={12} aria-hidden="true" /> LOCAL ANALYSIS · CLOUD STT
+              <Radio size={12} aria-hidden="true" /> PREROLL PCM · CLOUD STT
             </span>
           </div>
           <div
@@ -156,6 +159,7 @@ export function VoicePanel({ voice, settings, wakeEvents, patchSettings, onToast
             <span>Noise: {humanizeToken(level.condition)}</span>
             <span>Floor {level.noiseFloor.toFixed(4)}</span>
             <span>Threshold {level.threshold.toFixed(4)}</span>
+            <span>Pre-roll 0.75 s</span>
             <span>Wake sensitivity {(settings?.wakeSensitivity ?? 0.65).toFixed(2)}</span>
           </div>
         </div>
@@ -172,13 +176,13 @@ export function VoicePanel({ voice, settings, wakeEvents, patchSettings, onToast
         </button>
       </div>
 
-      {voice.error && (
+      {voice.error && errorDisplay && (
         <div className="voice-error" role="alert">
           <AlertCircle size={15} aria-hidden="true" />
           <div className="voice-error-copy">
-            <strong>{voice.error.code === "stt_unconfigured" ? "Cloud speech recognition is not configured" : "Voice input problem"}</strong>
-            <p>{voice.error.message}</p>
-            {voice.error.code === "stt_unconfigured" && <p className="field-hint">Text chat still works. Add a free cloud STT key in Connections → Speech &amp; OAuth credentials.</p>}
+            <strong>{errorDisplay.title}</strong>
+            <p>{errorDisplay.message}</p>
+            {errorDisplay.hint && errorDisplay.hint !== errorDisplay.message && <p className="field-hint">{errorDisplay.hint}</p>}
           </div>
           <button className="icon-btn icon-btn--small" type="button" aria-label="Dismiss voice error" onClick={voice.clearError}>
             <X size={14} aria-hidden="true" />
@@ -208,7 +212,7 @@ export function VoicePanel({ voice, settings, wakeEvents, patchSettings, onToast
                     <RefreshCw size={15} aria-hidden="true" />
                   </button>
                 </div>
-                <p className="field-hint">Input is analysed in memory. Audio is uploaded only as a short utterance segment after local speech detection; ambient audio is never saved.</p>
+                <p className="field-hint">Microphone audio is captured as continuous PCM in memory with a 0.75 s pre-roll so sentence starts are not cut off. Only the short WAV utterance is uploaded after local voice-activity detection; ambient audio is never saved.</p>
               </div>
 
               <div className="slider-control">
@@ -244,6 +248,14 @@ export function VoicePanel({ voice, settings, wakeEvents, patchSettings, onToast
                   <dt>Detector</dt>
                   <dd>Transcript match (cloud STT)</dd>
                 </div>
+                <div>
+                  <dt>Capture format</dt>
+                  <dd>16-bit PCM WAV</dd>
+                </div>
+                <div>
+                  <dt>Pre-roll buffer</dt>
+                  <dd>750 ms</dd>
+                </div>
               </dl>
               {voice.lastHeard && (
                 <p className="last-heard">
@@ -256,6 +268,31 @@ export function VoicePanel({ voice, settings, wakeEvents, patchSettings, onToast
                   {voice.lastWake.confidence ? ` · confidence ${voice.lastWake.confidence.toFixed(2)}` : ""}
                 </p>
               )}
+              <div className="diagnostics-inline">
+                <div className="diagnostics-inline-head">
+                  <span className="meta-label">Recent voice diagnostics</span>
+                  {voice.diagnostics.length > 0 && (
+                    <button className="link-btn" type="button" onClick={voice.clearDiagnostics}>
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {recentDiagnostics.length === 0 ? (
+                  <p className="field-hint">Capture, wake, transcription and error events appear here with timestamps. Audio itself is never stored.</p>
+                ) : (
+                  <ul className="wake-history">
+                    {recentDiagnostics.map((entry, index) => (
+                      <li key={`${entry.at}-${index}`} className={entry.kind === "error" ? "wake-item" : "wake-item wake-item--accepted"}>
+                        <div className="wake-item-top">
+                          <span className={`status-badge status-badge--${entry.kind === "error" ? "cancelled" : "completed"}`}>{humanizeToken(entry.kind)}</span>
+                          <span className="mono muted-small">{formatClock(entry.at)}</span>
+                        </div>
+                        <p className="wake-transcript">{truncate(entry.message, 200)}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
 
             <div className="calibration-card">

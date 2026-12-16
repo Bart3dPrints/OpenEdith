@@ -24,9 +24,50 @@ export interface EmailPage {
   scanned: number;
 }
 
+export interface EmailAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes?: number;
+}
+
+export interface EmailDraftInput {
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  body: string;
+  inReplyTo?: string;
+  threadId?: string;
+}
+
+export interface EmailDraftResult {
+  provider: string;
+  accountId: string;
+  draftId: string;
+  to: string[];
+  subject: string;
+  status: "draft_created";
+  detail: string;
+}
+
+export interface EmailSendResult {
+  provider: string;
+  accountId: string;
+  sentId?: string;
+  to: string[];
+  subject: string;
+  accepted: boolean;
+  detail: string;
+  httpStatus?: number;
+}
+
 export interface EmailAdapter {
   searchPage(account: EmailAccountView, params: EmailPageParams): Promise<EmailPage>;
   readMessage(account: EmailAccountView, messageId: string): Promise<EmailMessage>;
+  listAttachments?(account: EmailAccountView, messageId: string): Promise<EmailAttachment[]>;
+  createDraft?(account: EmailAccountView, input: EmailDraftInput): Promise<EmailDraftResult>;
+  sendMessage?(account: EmailAccountView, input: EmailDraftInput): Promise<EmailSendResult>;
 }
 
 export type EmailServiceSearchResult = EmailSearchResult;

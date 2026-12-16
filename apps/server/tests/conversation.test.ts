@@ -418,3 +418,212 @@ describe("conversation machine direct clock checks", () => {
     }
   });
 });
+
+describe("Phase 2 conversation timing and speech completion", () => {
+  test("speech that arrives just after follow-up expiry is still accepted during a short grace window", async () => {
+    const ctx = await makeConvApp();
+    try {
+      const machine = ctx.app.services.machine;
+      machine.onResponseComplete();
+      ctx.clock.advance(30_001);
+      expect(machine.state).toBe("standby");
+      // One millisecond past expiry: speech that began before expiry is allowed to finish.
+      const accepted = machine.onSpeechStarted("command");
+      expect(accepted.state).toBe("listening");
+      expect(ctx.clock.pendingCount()).toBe(0);
+      ctx.clock.advance(15_000);
+      expect(machine.state).toBe("listening");
+
+      // Outside the grace window a bare utterance does not reopen listening without a wake phrase.
+      machine.onResponseComplete();
+      ctx.clock.advance(30_000 + 5_001);
+      expect(machine.state).toBe("standby");
+      expect(machine.onSpeechStarted("command").state).toBe("standby");
+      expect(machine.onSpeechStarted(undefined).state).toBe("standby");
+
+      // During the grace window a wake-path call never bypasses the wake requirement.
+      machine.onResponseComplete();
+      ctx.clock.advance(30_001);
+      expect(machine.onSpeechStarted("wake").state).toBe("standby");
+      // A command-path speech-start within the grace window still succeeds after that wake-path call.
+      expect(machine.onSpeechStarted("command").state).toBe("listening");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("a failed turn enters recovering_error and returns to standby after the recovery delay", async () => {
+    const helpers = await import("./helpers");
+    const mock = helpers.chatFetch({ onChat: () => helpers.jsonResponse({ error: { message: "upstream unavailable" } }, 503) });
+    const ctx = await makeConvApp(mock.fetchImpl);
+    try {
+      const outcome = await ctx.app.services.conversation.handleText({ text: "hello" });
+      expect(outcome.status).toBe("failed");
+      expect(ctx.app.services.machine.state).toBe("recovering_error");
+      expect(ctx.app.services.machine.snapshot().followUpDeadline).toBeUndefined();
+      expect(ctx.clock.pendingCount()).toBe(1);
+      ctx.clock.advance(1499);
+      expect(ctx.app.services.machine.state).toBe("recovering_error");
+      ctx.clock.advance(1);
+      expect(ctx.app.services.machine.state).toBe("standby");
+      expect(ctx.clock.pendingCount()).toBe(0);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("cancelling a failed or active turn clears recovery timers and returns to standby", async () => {
+    const helpers = await import("./helpers");
+    const mock = helpers.chatFetch({ onChat: () => helpers.jsonResponse({ error: { message: "upstream unavailable" } }, 503) });
+    const ctx = await makeConvApp(mock.fetchImpl);
+    try {
+      await ctx.app.services.conversation.handleText({ text: "hello" });
+      expect(ctx.clock.pendingCount()).toBe(1);
+      const snapshot = ctx.app.services.conversation.cancelActive();
+      expect(snapshot.state).toBe("standby");
+      expect(ctx.clock.pendingCount()).toBe(0);
+      ctx.clock.advance(5_000);
+      expect(ctx.app.services.machine.state).toBe("standby");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("a long request measures the follow-up window from completion, not from when it started", async () => {
+    const helpers = await import("./helpers");
+    let release: (() => void) | null = null;
+    const mock = helpers.mockFetch((call) => {
+      if (call.url.endsWith("/api/health")) return helpers.jsonResponse({ status: "ok" });
+      if (call.url.endsWith("/models")) return helpers.jsonResponse({ data: [{ id: "edith-free" }, { id: "ultron-free" }] });
+      if (call.url.endsWith("/chat/completions")) {
+        return new Promise<Response>((resolve) => {
+          release = () => resolve(helpers.chatTextResponse(["A long reply."]));
+        });
+      }
+      return helpers.jsonResponse({ error: { message: "unexpected" } }, 404);
+    });
+    const ctx = await makeConvApp(mock.fetchImpl);
+    try {
+      const pending = ctx.app.services.conversation.handleText({ text: "A slow request" });
+      for (let i = 0; i < 200 && release === null; i++) await new Promise((resolve) => setTimeout(resolve, 2));
+      expect(release).not.toBeNull();
+      ctx.clock.advance(120_000);
+      expect(ctx.app.services.machine.state).toBe("thinking");
+      expect(ctx.clock.pendingCount()).toBe(0);
+      const completedAt = ctx.clock.now();
+      release!();
+      const outcome = await pending;
+      expect(outcome.status).toBe("complete");
+      const snapshot = ctx.app.services.machine.snapshot();
+      expect(snapshot.state).toBe("followup_listening");
+      expect(Date.parse(snapshot.followUpDeadline!)).toBe(completedAt + 30_000);
+      expect(ctx.clock.pendingCount()).toBe(1);
+      ctx.clock.advance(29_999);
+      expect(ctx.app.services.machine.state).toBe("followup_listening");
+      ctx.clock.advance(1);
+      expect(ctx.app.services.machine.state).toBe("standby");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("text completion triggers follow-up when the development guard blocks audible output", async () => {
+    const mock = (await import("./helpers")).chatFetch();
+    const ctx = await makeConvApp(mock.fetchImpl);
+    try {
+      ctx.app.services.settings.update({ voiceOutputEnabled: true });
+      const outcome = await ctx.app.services.conversation.handleText({ text: "Hello" });
+      expect(outcome.status).toBe("complete");
+      // Guard is active in development, so text completion is the equivalent trigger.
+      expect(ctx.app.services.machine.state).toBe("followup_listening");
+      expect(ctx.app.services.machine.snapshot().followUpDeadline).toBe(new Date(ctx.clock.now() + 30_000).toISOString());
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("with a release guard, follow-up starts after speech completes (or is blocked), not at text completion", async () => {
+    const helpers = await import("./helpers");
+    const mock = helpers.chatFetch();
+    const ctx = await makeConvApp(mock.fetchImpl);
+    try {
+      const s = ctx.app.services;
+      const guard = new (await import("../src/voice/guard")).AudioOutputGuard(false, true);
+      const { ConversationService } = await import("../src/conversation/service");
+      const conversation = new ConversationService({
+        machine: s.machine,
+        db: s.db,
+        settings: s.settings,
+        memory: s.memory,
+        runtime: s.runtime,
+        approvals: s.approvals,
+        stt: s.stt,
+        wakeDetector: s.wakeDetector,
+        events: s.events,
+        clock: ctx.clock,
+        logger: ctx.logger,
+        guard,
+      });
+      conversation.init();
+      s.settings.update({ voiceOutputEnabled: true });
+      const events: Array<{ event: string; data: Record<string, any> }> = [];
+      const outcome = await conversation.handleText({ text: "Hello", emit: (event, data) => events.push({ event, data }) });
+      expect(outcome.status).toBe("complete");
+      expect(s.machine.state).toBe("speaking");
+      expect(s.machine.snapshot().followUpDeadline).toBeUndefined();
+      const turnComplete = events.find((item) => item.event === "turn_complete");
+      expect(turnComplete?.data.state).toBe("speaking");
+      expect(ctx.clock.pendingCount()).toBe(1); // speech watchdog only; no follow-up timer yet
+      ctx.clock.advance(5_000);
+      expect(s.machine.state).toBe("speaking");
+      expect(s.machine.snapshot().followUpDeadline).toBeUndefined();
+
+      // Playback completion event starts the follow-up countdown from that moment.
+      s.events.emit("speech.completed", { artifactId: "a1", status: "played", detail: "done" });
+      expect(s.machine.state).toBe("followup_listening");
+      expect(Date.parse(s.machine.snapshot().followUpDeadline!)).toBe(ctx.clock.now() + 30_000);
+      ctx.clock.advance(30_000);
+      expect(s.machine.state).toBe("standby");
+
+      // Blocked or failed speech output also releases the conversation to follow-up.
+      await conversation.handleText({ text: "Hello again" });
+      expect(s.machine.state).toBe("speaking");
+      s.events.emit("speech.blocked", { artifactId: "a2", reason: "blocked in test" });
+      expect(s.machine.state).toBe("followup_listening");
+
+      // The watchdog resumes follow-up listening if speech output never reports completion.
+      await conversation.handleText({ text: "Third request" });
+      expect(s.machine.state).toBe("speaking");
+      ctx.clock.advance(45_000);
+      expect(s.machine.state).toBe("followup_listening");
+      expect(Date.parse(s.machine.snapshot().followUpDeadline!)).toBe(ctx.clock.now() + 30_000);
+      conversation.dispose();
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("settings control the follow-up window boundaries (5 s minimum, 300 s maximum)", async () => {
+    const ctx = await makeConvApp();
+    try {
+      const { settings, machine } = ctx.app.services;
+      settings.update({ followUpSeconds: 5 });
+      machine.onResponseComplete();
+      ctx.clock.advance(4_999);
+      expect(machine.state).toBe("followup_listening");
+      ctx.clock.advance(1);
+      expect(machine.state).toBe("standby");
+
+      settings.update({ followUpSeconds: 300 });
+      machine.onResponseComplete();
+      ctx.clock.advance(299_999);
+      expect(machine.state).toBe("followup_listening");
+      ctx.clock.advance(1);
+      expect(machine.state).toBe("standby");
+      expect(() => settings.update({ followUpSeconds: 4 })).toThrow(AppError);
+      expect(() => settings.update({ followUpSeconds: 301 })).toThrow(AppError);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});

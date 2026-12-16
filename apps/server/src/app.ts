@@ -4,6 +4,7 @@ import { APP_VERSION } from "@openedith/contracts";
 import { AgentRuntime } from "./agent/runtime";
 import { ToolExecutor } from "./agent/executor";
 import { handleRequest, type ApiContext } from "./api/handler";
+import { CapabilityService } from "./capabilities";
 import { appPaths, ensureDataDir, loadConfig, type AppConfig, type AppPaths } from "./config";
 import { ConversationMachine } from "./conversation/machine";
 import { ConversationService } from "./conversation/service";
@@ -27,6 +28,7 @@ import { computeStatus, type StatusDeps } from "./status";
 import { registerBuiltinTools } from "./tools/index";
 import { ToolRegistry } from "./tools/registry";
 import { AudioOutputGuard } from "./voice/guard";
+import { SpeechOutputService } from "./voice/output";
 import { SpeechToTextService } from "./voice/stt";
 import { TextToSpeechService } from "./voice/tts";
 import { WakeDetector } from "./voice/wake";
@@ -64,6 +66,8 @@ export interface AppInstance {
     wakeDetector: WakeDetector;
     stt: SpeechToTextService;
     tts: TextToSpeechService;
+    speechOutput: SpeechOutputService;
+    capabilities: CapabilityService;
     oauth: OAuthService;
     email: EmailService;
     calendar: CalendarService;
@@ -184,8 +188,25 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
     events,
     clock,
     logger,
+    guard,
   });
   conversation.init();
+  // Production speech pipeline: synthesis files are submitted to a guarded queue.
+  // In development the hard guard blocks every playback attempt, so nothing is audible.
+  const speechOutput = new SpeechOutputService({ guard, settings, events, tts, clock, logger });
+  const capabilities = new CapabilityService({
+    platform: config.platform,
+    settings,
+    guard,
+    providerRegistry,
+    stt,
+    tts,
+    email,
+    secrets,
+    registry,
+    clock,
+    env,
+  });
   const scheduler = new BackgroundScheduler({ db, settings, email, events, clock, logger });
   const status: StatusDeps = {
     config,
@@ -212,6 +233,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
     guard,
     stt,
     tts,
+    speechOutput,
+    capabilities,
     wakeDetector,
     oauth,
     email,
@@ -251,6 +274,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
       wakeDetector,
       stt,
       tts,
+      speechOutput,
+      capabilities,
       oauth,
       email,
       calendar,
@@ -269,6 +294,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
       server = Bun.serve({
         hostname: config.host,
         port: requestedPort,
+        // Reasoning models and multi-step tool loops can stay quiet for longer than Bun's 10s default.
+        idleTimeout: 120,
         fetch: (request) => handleRequest(request, apiContext),
         error(error) {
           logger.error("unhandled server error", { message: (error as Error).message.slice(0, 200) });
@@ -305,7 +332,17 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
         // Continue closing.
       }
       try {
+        speechOutput.cancel();
+      } catch {
+        // Continue closing.
+      }
+      try {
         conversation.cancelActive();
+      } catch {
+        // Continue closing.
+      }
+      try {
+        conversation.dispose();
       } catch {
         // Continue closing.
       }

@@ -8,7 +8,7 @@ import type {
   ToolResult,
 } from "@openedith/contracts";
 
-export type ViewId = "assistant" | "memory" | "activity" | "connections" | "settings" | "diagnostics";
+export type ViewId = "assistant" | "memory" | "activity" | "connections" | "capabilities" | "settings" | "diagnostics";
 
 export interface ChatToolActivity {
   callId: string;

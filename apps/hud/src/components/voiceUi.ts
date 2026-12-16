@@ -40,7 +40,11 @@ export function microphoneHealthForDisplay(
       return { tone: "danger", label: "Microphone", value: errorCode === "microphone_disconnected" ? "Disconnected" : "Unavailable" };
     }
     if (errorCode === "recorder_unavailable" || errorCode === "recorder_error") return { tone: "danger", label: "Microphone", value: "Recorder error" };
-    if (backendState === "off") return { tone: "muted", label: "Microphone", value: "Off" };
+    // A backend voice session (for example a follow-up window after a text turn) can be
+    // "active" while this window is not capturing; never show that as an active microphone.
+    if (backendState === "off" || backendState === "active" || backendState === "transcribing" || backendState === "ready") {
+      return { tone: "muted", label: "Microphone", value: "Off" };
+    }
     return { tone: backendState === "error" || backendState === "denied" || backendState === "unavailable" ? "danger" : "muted", label: "Microphone", value: backendState };
   }
   if (captureState === "capturing") return { tone: "ok", label: "Microphone", value: "Capturing speech" };

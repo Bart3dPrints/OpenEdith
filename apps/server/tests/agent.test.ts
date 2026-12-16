@@ -341,4 +341,125 @@ describe("agent runtime", () => {
       await ctx.cleanup();
     }
   });
+
+  test("a text-only claim of a real-world action without any tool call is marked unverified", async () => {
+    const ctx = await makeAgentApp(() => chatTextResponse(["I created the document in your Documents folder."]));
+    try {
+      const turn = await ctx.app.services.conversation.handleText({ text: "Create a document about camping" });
+      expect(turn.status).toBe("unverified");
+      expect(turn.error?.code).toBe("unverified_action_claim");
+      expect(turn.toolsUsed).toEqual([]);
+      expect(turn.text).toContain("I created the document in your Documents folder.");
+      expect(turn.text).toContain("Tool evidence: no tool was executed");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("ordinary conversation without action claims stays complete", async () => {
+    const ctx = await makeAgentApp(() => chatTextResponse(["Camping can be fun. Pack layers and water."]));
+    try {
+      const turn = await ctx.app.services.conversation.handleText({ text: "Give me a quick tip" });
+      expect(turn.status).toBe("complete");
+      expect(turn.error).toBeUndefined();
+      expect(turn.text).toBe("Camping can be fun. Pack layers and water.");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("multiple tool calls in one step run in order with normalized unique ids", async () => {
+    const ctx = await makeAgentApp((body) => {
+      if (toolMessages(body).length === 0) {
+        return chatToolCallResponse([
+          { id: "", name: "system_info", arguments: {} },
+          { id: "", name: "system.info", arguments: {} },
+        ]);
+      }
+      return chatTextResponse(["Both checks finished."]);
+    });
+    try {
+      const turn = await ctx.app.services.conversation.handleText({ text: "Check the system twice" });
+      expect(turn.status).toBe("complete");
+      expect(turn.toolsUsed).toEqual(["system_info", "system_info"]);
+      expect(turn.steps).toBe(2);
+      const second = chatCalls(ctx)[1]!.body;
+      const assistant = second.messages.find((message: any) => message.role === "assistant" && message.tool_calls);
+      const ids = assistant.tool_calls.map((call: any) => call.id);
+      expect(new Set(ids).size).toBe(2);
+      const toolReplyIds = toolMessages(second).map((message: any) => message.tool_call_id);
+      expect(toolReplyIds).toEqual(ids);
+      expect(assistant.tool_calls.map((call: any) => call.function.name)).toEqual(["system_info", "system_info"]);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("a failed tool result is returned to the model, which can recover with another tool and produce a partial outcome", async () => {
+    const ctx = await makeAgentApp((body) => {
+      const toolReplies = toolMessages(body);
+      if (toolReplies.length === 0) {
+        return chatToolCallResponse([{ id: "call_blocked", name: "file_list", arguments: { path: "/etc" } }]);
+      }
+      if (toolReplies.length === 1) {
+        expect(toolReplies[0]!.content).toContain("path_blocked");
+        return chatToolCallResponse([{ id: "call_recover", name: "system_info", arguments: {} }]);
+      }
+      return chatTextResponse(["I could not list that folder, so I checked the system information instead."]);
+    });
+    try {
+      const turn = await ctx.app.services.conversation.handleText({ text: "List /etc and tell me about this computer" });
+      expect(turn.steps).toBe(3);
+      expect(turn.toolsUsed).toEqual(["file_list", "system_info"]);
+      expect(turn.status).toBe("partial");
+      expect(turn.error?.code).toBe("path_blocked");
+      expect(turn.text).toContain("I could not list that folder");
+      expect(turn.text).toContain("Tool evidence:");
+      expect(turn.text).toContain("path_blocked");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("repeated identical tool calls are skipped after three attempts and reported honestly", async () => {
+    let calls = 0;
+    const ctx = await makeAgentApp((body) => {
+      const toolReplies = toolMessages(body);
+      if (toolReplies.some((message: any) => String(message.content).includes("repeated_tool_call"))) {
+        return chatTextResponse(["Those were the system details from the earlier checks."]);
+      }
+      return chatToolCallResponse([{ id: `call_repeat_${++calls}`, name: "system_info", arguments: {} }]);
+    });
+    try {
+      const turn = await ctx.app.services.conversation.handleText({ text: "Check the system until it works" });
+      expect(turn.toolsUsed).toEqual(["system_info", "system_info", "system_info"]);
+      expect(turn.status).toBe("partial");
+      expect(turn.error?.code).toBe("repeated_tool_call");
+      expect(turn.text).toContain("Tool evidence:");
+      expect(turn.text).toContain("repeated_tool_call");
+      const lastCall = chatCalls(ctx)[chatCalls(ctx).length - 1]!.body;
+      expect(toolMessages(lastCall).some((message: any) => String(message.content).includes("Repeated identical call skipped"))).toBe(true);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("email draft and send tools stay hidden from cloud models until email sharing is enabled", async () => {
+    const ctx = await makeAgentApp(undefined as any);
+    try {
+      await ctx.app.services.conversation.handleText({ text: "First turn" });
+      const hidden = toolNames(chatCalls(ctx)[0]!.body);
+      for (const id of ["email_search", "email_read", "email_attachments", "email_threads", "email_draft_create", "email_send"]) {
+        expect(hidden).not.toContain(id);
+      }
+      ctx.app.services.settings.update({ privacyAllowEmailToCloud: true });
+      await ctx.app.services.conversation.handleText({ text: "Second turn" });
+      const visible = toolNames(chatCalls(ctx)[1]!.body);
+      for (const id of ["email_attachments", "email_threads", "email_draft_create", "email_send"]) {
+        expect(visible).toContain(id);
+      }
+    } finally {
+      await ctx.cleanup();
+    }
+  });
 });

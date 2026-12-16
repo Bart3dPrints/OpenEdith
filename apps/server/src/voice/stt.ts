@@ -31,6 +31,60 @@ interface ResolvedStt extends SttProviderConfig {
   endpoint: string;
 }
 
+export interface NormalizedAudio {
+  mimeType: string;
+  extension: string;
+  filename: string;
+}
+
+const AUDIO_MIME_ALIASES: Record<string, string> = {
+  "audio/wav": "audio/wav",
+  "audio/x-wav": "audio/wav",
+  "audio/wave": "audio/wav",
+  "audio/vnd.wave": "audio/wav",
+  "audio/webm": "audio/webm",
+  "audio/ogg": "audio/ogg",
+  "audio/opus": "audio/ogg",
+  "audio/mp4": "audio/mp4",
+  "audio/m4a": "audio/mp4",
+  "audio/x-m4a": "audio/mp4",
+  "audio/mpeg": "audio/mpeg",
+  "audio/mp3": "audio/mpeg",
+  "audio/flac": "audio/flac",
+  "audio/x-flac": "audio/flac",
+};
+
+/**
+ * Detects the container from magic bytes first, then falls back to the declared MIME
+ * type. Cloud STT endpoints use the filename extension to pick a decoder, so a WAV
+ * upload must never be labelled `speech.webm`.
+ */
+export function normalizeAudioPayload(audio: Buffer, declaredMimeType: string): NormalizedAudio {
+  const declared = (declaredMimeType || "").split(";")[0]!.trim().toLowerCase();
+  let mimeType = AUDIO_MIME_ALIASES[declared] ?? "";
+  if (audio.length >= 12 && audio.toString("ascii", 0, 4) === "RIFF" && audio.toString("ascii", 8, 12) === "WAVE") {
+    mimeType = "audio/wav";
+  } else if (audio.length >= 4 && audio.toString("ascii", 0, 4) === "OggS") {
+    mimeType = "audio/ogg";
+  } else if (audio.length >= 4 && audio.toString("ascii", 0, 4) === "fLaC") {
+    mimeType = "audio/flac";
+  } else if (audio.length >= 12 && audio.toString("ascii", 4, 8) === "ftyp") {
+    mimeType = "audio/mp4";
+  } else if (audio.length >= 4 && audio[0] === 0x1a && audio[1] === 0x45 && audio[2] === 0xdf && audio[3] === 0xa3) {
+    mimeType = "audio/webm";
+  } else if (audio.length >= 3 && audio.toString("ascii", 0, 3) === "ID3") {
+    mimeType = "audio/mpeg";
+  }
+  if (!mimeType) mimeType = declared.startsWith("audio/") ? declared : "audio/webm";
+  const extension =
+    mimeType === "audio/wav" ? "wav" :
+    mimeType === "audio/ogg" ? "ogg" :
+    mimeType === "audio/mp4" ? "m4a" :
+    mimeType === "audio/mpeg" ? "mp3" :
+    mimeType === "audio/flac" ? "flac" : "webm";
+  return { mimeType, extension, filename: `speech.${extension}` };
+}
+
 export interface SttOptions {
   secrets: SecretStore;
   settings: SettingsService;
@@ -140,7 +194,7 @@ export class SpeechToTextService {
     return false;
   }
 
-  async transcribe(input: { audioBase64: string; mimeType: string; language?: string }): Promise<SttResult> {
+  async transcribe(input: { audioBase64: string; mimeType: string; language?: string; prompt?: string }): Promise<SttResult> {
     const { resolved, detail } = await this.resolve();
     if (!resolved) throw new AppError("stt_unconfigured", detail, 503);
     let audio: Buffer;
@@ -159,7 +213,10 @@ export class SpeechToTextService {
 
     const settings = this.settings.get();
     const language = (input.language || settings.sttLanguage || "en").trim();
-    const mimeType = /^audio\/[a-z0-9.+-]+$/i.test(input.mimeType) ? input.mimeType : "audio/webm";
+    // Accept WAV (from the HUD's continuous PCM capture), WebM/Opus (older recorders),
+    // M4A/MP4 (Safari/WKWebView), OGG, MP3 and FLAC. Detect by content, not just by header.
+    const normalized = normalizeAudioPayload(audio, input.mimeType);
+    const mimeType = normalized.mimeType;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45_000);
     const started = performance.now();
@@ -174,10 +231,13 @@ export class SpeechToTextService {
         });
       } else {
         const form = new FormData();
-        form.append("file", new Blob([new Uint8Array(audio)], { type: mimeType }), mimeType.includes("wav") ? "speech.wav" : "speech.webm");
+        form.append("file", new Blob([new Uint8Array(audio)], { type: mimeType }), normalized.filename);
         form.append("model", resolved.model);
         if (language && language !== "auto") form.append("language", language.split("-")[0] || language);
         form.append("response_format", "json");
+        // Optional vocabulary hint supplied by the caller (never ambient audio or secrets).
+        const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 400) : "";
+        if (prompt) form.append("prompt", prompt);
         const headers: Record<string, string> = { Accept: "application/json" };
         if (resolved.apiKey) headers.Authorization = `Bearer ${resolved.apiKey}`;
         response = await this.fetchImpl(resolved.endpoint, { method: "POST", headers, body: form, signal: controller.signal });

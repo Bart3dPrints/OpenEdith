@@ -1,134 +1,71 @@
 # Acceptance Criteria
 
-This file records the acceptance scenarios from the project directive (sections A–H) and the real status of each. **Verified** means an automated test or build check ran on this machine (macOS 26.6.2, arm64, Bun 1.4.5) and passed for the stated scope. Mocked-network tests are labeled. Live, Windows, and human checks are separate.
+Version 0.2.0. Verified means an automated check or build check ran on the build machine (macOS 26.6.2, arm64, Bun 1.4.5, rustc 1.99.1) and passed for the stated scope. Mocked-network tests are labeled. Live, Windows, and human checks are separate.
 
-Legend: PASS (automated), PARTIAL (some sub-checks automated, others pending), PENDING HUMAN, BLOCKED (external dependency), FAIL (not met).
+Legend: PASS (automated), LIVE PASS (real cloud call), PARTIAL, PENDING HUMAN, BLOCKED, FAIL.
 
-## A. Wake-word system
-
-| Criterion | Status | Evidence |
-|---|---|---|
-| Detect default wake phrase ("Hey Edith", "Edith") | PASS (automated, transcript logic) | `tests/wake.test.ts` |
-| Detect customized wake phrase | PASS (automated) | `tests/wake.test.ts` (multi-phrase, longest match, sensitivity) |
-| Reject unrelated background speech | PASS (automated) | `tests/wake.test.ts` negative cases |
-| Handle ordinary noise / classify conditions | PASS (automated unit) | `tests/noise.test.ts` quiet/keyboard/fan/ordinary/noisy classification; threshold adaptation |
-| Sensitivity adjustment changes acceptance | PASS (automated) | "Edit" accepted at 0.65, rejected at 0.5 |
-| Avoid duplicate triggers / bounded history | PASS (automated) | `WakeDetector` history cap test |
-| Recover after audio device changes | PENDING HUMAN | Device selection and teardown exist in HUD `VoiceCapture`; real device changes not tested |
-| Real microphone at normal volume/distance; 95% first-attempt target | PENDING HUMAN | Requires real microphone, cloud STT key, and human speech; not measured |
-
-Note: wake matching runs on cloud STT transcripts. There is no on-device wake-word model (see local-AI restriction).
-
-## B. Conversation
+## Phase 2 mandatory acceptance
 
 | Criterion | Status | Evidence |
 |---|---|---|
-| Continue after a response without repeating the wake word | PASS (automated) | `tests/conversation.test.ts` follow-up + context test; state enters `followup_listening` |
-| Follow-up begins at 29 s and ends at 30 s default | PASS (automated) | `FakeClock` advances 28 999 ms / +1 s / +1 ms |
-| Return to standby after inactivity | PASS (automated) | `followup_timeout` event and standby state |
-| Unlimited conversation mode | PASS (automated) | No timer/deadline; state persists after 24 h advance |
-| Interrupt or cancel a response | PASS (automated core) | `cancelActive` aborts in-flight turn → cancelled outcome, standby; speech-start conflict/ barge-in tested; real audio interruption pending human |
-| Preserve conversational context | PASS (automated) | Model request includes prior user message; SQLite stores both turns |
-| Separate end-of-speech delay from follow-up timeout | PASS (automated) | Changing `endOfSpeechMs` does not change follow-up deadline |
-| Speech just before expiry wins | PASS (automated) | `onSpeechStarted` during follow-up cancels timer; state stays listening |
-| Follow-up duration adjustable 5–300 s | PASS (automated via settings schema and timing tests) | Settings validation rejects out-of-range |
+| OpenUltron-inspired emerald HUD | PASS (visual QA automated) | Three-column command deck + Canvas2D particle orb; Playwright screenshots reviewed at 1440/1024/820; `docs/screenshots/`; human review pending |
+| No ordinary user-facing upstream branding | PASS (static review) | Public screens use EDITH/OpenEdith only; legal attribution stays in `UPSTREAM_NOTICES.md`/licenses |
+| Professional, non-vibe-coded design | PASS (reviewed + fixed) | Rail labels 8 px and untruncated, no overflow at 1024, consistent tokens, focus styles, reduced motion, restrained glow except the orb |
+| Real working microphone input | PENDING HUMAN | Capture pipeline rebuilt (AudioWorklet/fallback, pre-roll, VAD, WAV, watchdog, recovery); 25 HUD voice tests; no real mic session run |
+| Functional wake phrase pipeline | PARTIAL | Transcript matching, sensitivity, typo tolerance, custom phrases tested; live wake requires cloud STT key + human speech |
+| Configurable conversation timing | PASS | 22 conversation tests with `FakeClock`; follow-up 5–300 s or unlimited, separate end-of-speech pause, response-completion trigger, grace period, recovery |
+| Live cloud AI connectivity where credentials permit | **LIVE PASS** | OmniRoute `ultron-free`: chat, streaming, instruction following, reasoning, tool call + result continuation, multistep tool loop; HUD chat executed `system_info` |
+| Improved agent intelligence and tool execution | PASS (tested + live subset) | 38 tools, verified outcomes, loop protection, `unverified_action_claim`, approvals; live `system_info` + `file_list`; 197 backend tests |
+| Functional persistent settings | PASS (spot-checked via HUD) | Toggling Guest mode in HUD changed backend setting; API tests cover PATCH/validate/export/replace/reset; all 47 controls schema-driven; installed data preserved |
+| Reliable personal integrations where authorized | PARTIAL | Email fixtures: pagination, threads, attachments metadata, drafts, approved send, diagnostics; live OAuth/mailbox not connected; calendar missing-account path tested |
+| Accurate diagnostics | PASS | Capabilities dashboard 19 rows from real backend checks; live completion test; reset/void follow-up tripwire voice; classified error diagnostics in voice panel |
+| Strong privacy and security | PASS with documented residuals | Secret scan 0 findings, `bun audit` 0, OAuth escaping, CSP, safe opener, usage strings; personal email in 0.1.0 history remains (not rewritten); see `docs/PHASE2_SECURITY_AUDIT.md` |
+| No unauthorized local AI | PASS | No local models installed/downloaded; no Ollama/Whisper/speaker models; speech code is cloud-only + deterministic DSP |
+| No paid AI services | PASS | Free-only registry, combo allowlist, model filters; no paid fallback |
+| No audio playback during development | PASS | Guard active (`audibleAllowed: false`); TTS `playbackAllowed: false`; HUD static check 29 files 0 playback APIs; no sound played |
+| No volume or system audio changes | PASS (by rule/behavior) | No audio-control code invoked during work; no volume/mute/device commands run |
+| Updated installed app and build artifacts | PASS | `~/Applications/OpenEdith.app` 0.2.0; `OpenEdith_0.2.0_aarch64.dmg` 43.16 MB verified; hidden launch smoke test passed; data preserved |
+| Honest evidence-based verification | PASS | `VERIFICATION_REPORT.md`, `TEST_MATRIX.md`, `docs/PHASE2_SECURITY_AUDIT.md`; blocked/unverified listed explicitly |
 
-## C. Cloud AI
-
-| Criterion | Status | Evidence |
-|---|---|---|
-| Actual NVIDIA chat completion | BLOCKED | No `NVIDIA_API_KEY` available; `acceptance:live` ready |
-| Actual streaming response | PASS (mocked) / BLOCKED (live) | SSE parsing and delta tests in `tests/providers.test.ts`, `tests/agent.test.ts` |
-| Actual function call and function-result continuation | PASS (mocked) / BLOCKED (live) | `system_info` tool flow and shell approval flow tests |
-| Multistep tool execution | PASS (mocked) | multi-step loop, max steps partial test |
-| Manual model switching | PASS (mocked) | Manual routing and validation tests; unknown/paid rejected |
-| Automatic model routing | PASS (mocked) | `classifyTask` tests across modes |
-| Provider failure and fallback | PASS (mocked) | edith-free 503 → ultron-free; fallback events; all-failed error |
-| Free-only policy enforcement | PASS (automated) | Filtering tests; `model_not_allowed` before network call; URL validation |
-| Real OmniRoute `edith-free` combo | BLOCKED | Gateway health 200 but `/v1/models` 401; only `ultron-free` exists; unchanged |
-| Real rate-limit handling | BLOCKED (live) | Error mapping tested with mocked 429 |
-
-## D. Email
+## Addendum: computer control and personal assistant
 
 | Criterion | Status | Evidence |
 |---|---|---|
-| Read and unread messages | PASS (fixture) | 9 unread / 13 read fixture tests; `is:read`/`is:unread` |
-| Matching messages older than latest ten | PASS (fixture) | "scout" returns 10 matches including messages 11–45 days old; all 22 messages searched |
-| Keyword and semantic variations | PASS (fixture) | Expansion to Boy Scouts, Scouting, Troop 255, Patrol, Camping trip, Merit badges, Court of Honor; exclusions honored |
-| Multiple authorized accounts | PARTIAL | Account model, per-account search and OAuth adapters implemented; real multi-account not verified live |
-| No matching messages | PASS (fixture) | `no_results` for "xylophone-quantum" |
-| Authentication failure | PASS (mocked error mapping) / BLOCKED (live) | Service classifies auth errors; live Gmail/Outlook not run |
-| Incomplete search | PASS (fixture) | limit 3 → `incomplete`, `truncated: true` |
-| Pagination | PARTIAL | Gmail `nextPageToken`/Graph paging implemented; fixture page/limit logic tested; live paging unverified |
-| No fabricated results | PASS (automated) | Empty results return `no_results` only after successful search; errors throw distinct codes |
-| Real OAuth account connection | BLOCKED | No OAuth client credentials; `oauth_not_configured` (503) tested |
+| Open/close/switch applications, windows, menus, UI elements, type/scroll | PARTIAL | `app_launch`, `app_activate`, `app_quit`, `app_list`, `windows_list` registered and validation-tested; macOS Accessibility/AppleEvents actions not exercised with desktop permissions |
+| Files: search, read, create, organize; docs and spreadsheets | PASS (tests + live `file_list`) | `tools.test.ts` temp-folder lifecycle; `document_create`, `spreadsheet_create`; live `file_list` + `system_info` |
+| Safe Terminal/PowerShell operations | PASS (gated tests) | `shell_run` approval-gated, dangerous-command blocklist, timeouts, cwd guard; approved `printf` ran; Windows PowerShell unverified |
+| System info | PASS (live + tests) | Live model called `system_info`, summarized platform + CPU count |
+| Browser use / web research | PARTIAL | `web_search` keyless live search returned 5 results; `web_fetch` with SSRF guard; `browser_open` registered; full multi-source research workflow with a live model not fully evaluated |
+| Screen awareness opt-in | PASS (gating) / PENDING HUMAN (capture) | Tool hidden unless `screenAwareness` enabled and approval required; real capture not run |
+| Multistep autonomous execution | PASS (bounded) | Live 2-tool loop complete; max agent steps, cancel, planner/verifier collaboration mocked tests; long open-ended goals not exhaustively evaluated |
+| Email: multi-account search, read/unread, dates, labels/folders, pagination, attachments metadata, threads, drafts, approved send, monitoring rules | PARTIAL | Fixture/mocked tests and API tests pass; live Gmail/Outlook not connected; no raw send endpoint |
+| Internet research with real source links | PARTIAL | Live keyless search verified; report cites only fetched results by prompt design; not evaluated across many queries |
+| Personal productivity: calendar, reminders, notes/to-do, documents, package tracking, scheduled tasks, background research | PARTIAL | Reminders, tasks, calendar upcoming (missing-account path), documents, spreadsheets, scheduler/rules exist; package tracking not implemented as a dedicated tool; live Calendar/cross-app checks pending |
+| Permissions and first-time setup interface | PASS (UI/build) / PARTIAL (OS flows) | Capabilities rows with actionable buttons opening OS settings via allowlisted `open_external_url`; usage strings added to Info.plist; real OS permission dialogs not clicked in automation |
+| Capability and connection dashboard | PASS | 19 capability rows; per-provider real completion test; live HUD test returned `OPENEDITH_OK`; statuses never derived only from tool descriptors |
+| Explicit approval for sensitive/irreversible actions | PASS (tests) | Risk policy, high-risk always asks, fingerprint-bound one-time approval, expiry, deny/cancel; email send and file delete require approval |
+| No fabricated execution/completion | PASS | Prompt rule + `unverified_action_claim`; tool evidence appended; live checks report UNVERIFIED/SKIPPED honestly |
+| No audio, no local AI, preserve OpenUltron | PASS | See above; `ultron-free` and OpenUltron untouched |
 
-## E. Computer control and agent behaviour
+## A–H original criteria (status carried forward or updated)
 
-| Criterion | Status | Evidence |
-|---|---|---|
-| Open a safe test application | PENDING HUMAN | `app_launch` implemented; not run here |
-| Create a temporary test folder | PENDING HUMAN | `file_create` exists; tool e2e not automated |
-| Find a known test file / verify contents | PARTIAL | `file_search`/`file_read` implemented; PathGuard tested; tool e2e pending |
-| Retrieve system information | PASS (automated) | `system_info` tool flow returns real platform/CPU data in test |
-| Cancel a running task | PASS (automated core) | `cancelActive` abort test; approvals cancel; task cancel API test |
-| Deny an unauthorized sensitive action | PASS (automated) | `shell_run` denial test: blocked, evidence appended, command not executed |
-| Verify failed actions are reported as failures | PASS (automated) | Unknown tool, invalid arguments, hidden failure, denied approval tests |
-| Safe approved shell action executes and is verified | PASS (automated) | Approved `shell_run` runs `printf openedith-approved`; output returned to model |
-| Screen capture opt-in gating | PASS (automated) | Hidden from tools unless `screenAwareness`; real capture pending human |
+- **A. Wake:** transcript matching/noise/sensitivity/duplicate tests PASS; real microphone at normal distance/speed PENDING HUMAN; cloud STT BLOCKED (no key).
+- **B. Conversation:** follow-up timing, unlimited mode, pause independence, speech-before-expiry, cancellation, context PASS; real audio timing PENDING HUMAN.
+- **C. Cloud AI:** live chat/streaming/instruction/reasoning/function calling/multistep **LIVE PASS** via OmniRoute; direct NVIDIA/OpenRouter/Groq keys BLOCKED (no keys); `edith-free` BLOCKED; live fallback UNVERIFIED; free-only policy PASS.
+- **D. Email:** fixture search/read/unread/pagination/limit/exclusions/scout expansion/no_results/incomplete PASS; real OAuth live BLOCKED; drafts/attachments/threads/diagnostics PASS (fixture).
+- **E. Computer control:** system info live PASS; temp files/search/live tool tests PASS; shell approval PASS; app launch/clipboard/screen capture/macOS Calendar PENDING HUMAN; benchmarks not measured.
+- **F. HUD:** build/typecheck/tests PASS; capabilities/connections/settings views QA'd in Chromium; real settings persistence spot-checked; human review of installed WKWebView pending; all 47 controls not individually clicked.
+- **G. Security:** auth/pairing/rate limit/Host/Origin PASS; secret scan clean; path guard PASS; untrusted tool output prefix PASS; CSP tightened; residual items in `docs/PHASE2_SECURITY_AUDIT.md`.
+- **H. Platform:** macOS app/DMG build PASS; installed 0.2.0 hidden smoke PASS; Windows BLOCKED; GitHub Actions not run; independent auditor review recorded in final report.
 
-## F. HUD
+## Audio rule and human checks still required
 
-| Criterion | Status | Evidence |
-|---|---|---|
-| Every visible setting connected to implementation | PARTIAL | Settings schema/meta drives controls; API PATCH/PUT/reset/export tested; every control not clicked in a browser |
-| Theme changes | PARTIAL | Theme enum and persistence tested at API; visual switch not manually reviewed |
-| Actual voice selection / speed / pitch affect synthesis | PASS (automated, mocked TTS) | TTS request body assertions for voice/speed/pronunciation; pitch WAV shift test |
-| Actual follow-up duration / end-of-speech duration | PASS (automated backend) | Timing tests; HUD slider wiring not browser-tested |
-| Actual model switching | PASS (automated backend) | Manual routing tests; HUD control not browser-tested |
-| Settings persist across restart | PASS (automated backend) | `SettingsService` load/update/replace/reset tests in API test; real app restart pending human |
-| Accurate task progress | PARTIAL | Task API + events tested; HUD Activity view not visually verified |
-| Accurate error indicators | PARTIAL | Diagnostics API tested (warnings, audio guard, providers); HUD rendering not visually verified |
-| HUD build and typecheck | PASS | `bun run build:hud`, typecheck; 19 Vitest tests |
+No sound was played; no volume, mute, output device, or microphone gain was changed. All audio-related tests are silent/synthetic or mocked.
 
-## G. Security
-
-| Criterion | Status | Evidence |
-|---|---|---|
-| Credentials absent from repository | PASS (automated scan) | `scripts/verify.ts` secret scan over 130+ files clean (placeholders allowed only in tests/docs) |
-| Unauthorized requests rejected | PASS | 401 tests; 403 Host/Origin/client-header tests; pairing rate limit |
-| Retrieved-content prompt injection rejected | PARTIAL | Untrusted-data prefix and system/policy rules tested; no model-behavior live test |
-| Dangerous actions require appropriate approval | PASS | Permission + approval tests: high always asks, fingerprint binding, expiry, denial |
-| Sensitive information redacted | PARTIAL | Redaction utilities used and tested indirectly; dedicated unit tests pending |
-| Audio output guard blocks all development playback | PASS | Guard unit tests; `/api/audio/guard/check` returns `allowed:false`; TTS `playbackAllowed:false`; HUD static check |
-| PathGuard blocks outside-home, symlink escape, sensitive files | PASS | 7 path guard tests |
-
-## H. Platform and release
-
-| Criterion | Status | Evidence |
-|---|---|---|
-| macOS build | PASS | `.app` (94.34 MiB) built by Tauri; server binary 83.91 MB; HUD dist built |
-| macOS DMG installer | PASS | `OpenEdith_0.1.0_aarch64.dmg` (43.09 MB), `hdiutil verify` passed |
-| macOS application launch / service startup / pairing in WebView | PENDING HUMAN | App installed; GUI launch check is human-visible and not automated |
-| Coexistence with OpenUltron | PASS (static) / PENDING HUMAN (runtime) | Separate bundle id, data dir, port, app name; no OpenUltron files touched; runtime coexistence check is human |
-| Windows build | BLOCKED | CI `desktop-windows` job defined, not executed; no Windows runner here |
-| Windows installer | BLOCKED | NSIS config present; not built or verified |
-| Windows automated tests on actual Windows runner | BLOCKED | CI matrix includes `windows-latest`; not yet run |
-| Private GitHub repository, commits, branch, PR | Tracked in `VERIFICATION_REPORT.md` | Created and pushed during this milestone; visibility must remain private |
-| Independent review | See final report | One auditor pass performed after implementation |
-
-## Audio testing rule
-
-All audio tests in this milestone are silent and synthetic: generated PCM/WAV samples for pitch shifting and level analysis, in-memory base64 audio validation, and mocked STT/TTS HTTP. No sound was played, and no system volume, mute, or output device was changed. **Audible user acceptance testing remains pending explicit user authorization.**
-
-## Human-only checks still required
-
-1. Launch `~/Applications/OpenEdith.app`, inspect the HUD visually, complete pairing, click every control, switch themes, toggle reduced motion and compact mode.
-2. Verify tray menu actions and that Quit stops only the OpenEdith backend.
-3. Confirm coexistence with running OpenUltron (OpenUltron still works; ports and data remain separate).
-4. Provide free provider keys and run `EDITH_LIVE_CHECK=1 bun run acceptance:live`; verify live streaming and function calling.
-5. Configure OAuth client credentials, connect Gmail/Outlook, test real search, pagination, and disconnect.
-6. Test real microphone capture, voice wake phrase, sensitivity, device change recovery, and wake history.
-7. Run the macOS real-time/performance measurements (startup, idle CPU/RAM, latency).
-8. Build and install on Windows 10/11; test tray, PowerShell tool, notifications, Credential Manager, uninstall.
-9. Explicitly authorize audible output before any playback is enabled or tested.
+1. Open `~/Applications/OpenEdith.app`, review the installed HUD visually, pair, and check compact mode, reduced motion, approval modal, and tray actions.
+2. Configure a free cloud STT key, grant Microphone permission, and test "Hey Edith" / custom phrases, noise, speed/distance, interrupts, and follow-up timing.
+3. Connect a live Gmail/Outlook account with your own OAuth client and verify real searches, pagination, threads, drafts, and approved send.
+4. Optionally create `edith-free` in OmniRoute; test direct NVIDIA/OpenRouter/Groq keys with Test connection.
+5. Build and test on Windows 10/11; run GitHub Actions.
+6. Grant Accessibility/Automation/Calendar permissions if you want EDITH to control apps, menus, clipboard, screen capture, or local Calendar.
+7. Explicitly authorize audible output before any playback is enabled or tested.

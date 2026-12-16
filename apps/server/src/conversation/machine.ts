@@ -17,6 +17,13 @@ export interface ConversationSnapshot {
 export type MessageSource = "text" | "voice" | "followup" | "system";
 
 /**
+ * After the follow-up window expires, speech that was already under way can still be
+ * delivered as a command for this short grace period. This prevents clipping a sentence
+ * that starts just before the countdown ends.
+ */
+export const FOLLOWUP_SPEECH_GRACE_MS = 5000;
+
+/**
  * Authoritative finite-state machine. The HUD only renders state from this
  * machine; timers are injectable (FakeClock in tests, SystemClock in runtime).
  */
@@ -25,6 +32,7 @@ export class ConversationMachine {
   private conversationId: string | null = null;
   private followUpTimer: TimerHandle | null = null;
   private followUpDeadlineMs: number | null = null;
+  private lastFollowUpExpiredAt: number | null = null;
 
   constructor(
     private readonly clock: Clock,
@@ -72,6 +80,8 @@ export class ConversationMachine {
   transition(next: ConversationState, reason = "transition"): ConversationSnapshot {
     if (next !== "followup_listening") this.clearFollowUpTimer();
     if (next === "standby" || next === "disabled") this.clearFollowUpTimer();
+    // Keep the late-speech grace marker only for the transition that created it.
+    if (!(next === "standby" && reason === "followup_timeout")) this.lastFollowUpExpiredAt = null;
     const changed = next !== this.currentState;
     this.currentState = next;
     const snapshot = this.snapshot();
@@ -88,11 +98,20 @@ export class ConversationMachine {
   }
 
   /** Speech started while waiting for a follow-up; cancel the inactivity timer and allow the user to finish. */
-  onSpeechStarted(_mode?: "wake" | "command"): ConversationSnapshot {
+  onSpeechStarted(mode?: "wake" | "command"): ConversationSnapshot {
     if (this.currentState === "followup_listening") {
       return this.transition("listening", "speech_started_during_followup");
     }
     if (this.currentState === "wake_detected") return this.transition("listening", "speech_started");
+    // Speech detected just before expiry may arrive after the timer already fired.
+    if (
+      mode !== "wake" &&
+      this.currentState === "standby" &&
+      this.lastFollowUpExpiredAt !== null &&
+      this.clock.now() - this.lastFollowUpExpiredAt <= FOLLOWUP_SPEECH_GRACE_MS
+    ) {
+      return this.transition("listening", "speech_started_after_followup_expiry");
+    }
     return this.snapshot();
   }
 
@@ -104,6 +123,7 @@ export class ConversationMachine {
     const current = this.settingsValue();
     if (this.currentState === "disabled") return this.snapshot();
     this.clearFollowUpTimer();
+    this.lastFollowUpExpiredAt = null;
     this.currentState = "followup_listening";
     if (!current.unlimitedConversation) {
       const ms = Math.max(1000, current.followUpSeconds * 1000);
@@ -112,6 +132,7 @@ export class ConversationMachine {
         if (this.currentState === "followup_listening") {
           this.followUpTimer = null;
           this.followUpDeadlineMs = null;
+          this.lastFollowUpExpiredAt = this.clock.now();
           this.transition("standby", "followup_timeout");
         }
       }, ms);
@@ -144,5 +165,6 @@ export class ConversationMachine {
 
   dispose(): void {
     this.clearFollowUpTimer();
+    this.lastFollowUpExpiredAt = null;
   }
 }

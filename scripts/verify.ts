@@ -97,13 +97,15 @@ function scanDir(dir: string): void {
     }
     scannedFiles.push(full);
     const rel = relative(root, full);
+    // Placeholder exemptions apply only to tests, fixtures and documentation, and only
+    // when the line itself is clearly a placeholder. Source files are always scanned strictly.
+    const placeholderContext = /(^|\/)(tests?|__tests__|fixtures?)\//.test(rel) || rel.endsWith(".md");
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]!;
       for (const rule of SECRET_PATTERNS) {
         if (rule.pattern.test(line)) {
-          // Allow obvious placeholders in docs/tests/fixtures.
-          if (/example|placeholder|your[_-]?key|REDACTED|test-token|fake|dummy/i.test(line)) continue;
+          if (placeholderContext && /example|placeholder|your[_-]?key|REDACTED|test-token|fake|dummy/i.test(line)) continue;
           failures.push(`Secret scan: possible ${rule.name} in ${rel}:${i + 1}`);
         }
       }

@@ -248,6 +248,52 @@ export class OpenAICompatibleProvider implements ChatProvider {
         this.healthCache = { at: Date.now(), value: result };
         return { ...result };
       }
+      // Health endpoint alone does not prove the API is usable: probe model discovery with
+      // the configured credentials. A gateway that answers /api/health but returns 401 on
+      // /v1/models must be reported as an auth problem, not as connected.
+      try {
+        const models = await this.listModels(true);
+        const result: ProviderHealth = {
+          ...baseResult,
+          status: "online",
+          detail: `Gateway reachable · ${models.length} model${models.length === 1 ? "" : "s"} visible via /v1/models`,
+          latencyMs: Math.round(performance.now() - started),
+          modelCount: models.length,
+          lastCheckedAt: checkedAt,
+        };
+        this.healthCache = { at: Date.now(), value: result };
+        return { ...result };
+      } catch (error) {
+        const providerError = error instanceof ProviderHttpError ? error : null;
+        if (providerError?.code === "auth_error" && !def.requiresKey) {
+          // OmniRoute can serve local chat completions for free combos even when the
+          // catalog endpoint asks for a client API key. Keep the free combos usable and
+          // state the limitation; the live connection test is the proof of a working model.
+          const combos = def.defaultModels?.length ?? 0;
+          const result: ProviderHealth = {
+            ...baseResult,
+            status: "online",
+            detail: `Gateway reachable at ${baseResult.baseUrl}. Model catalog requires an API key (HTTP ${providerError.options.status ?? 401}); using built-in free combos${combos > 0 ? ` (${def.defaultModels!.join(", ")})` : ""}. Run “Test connection” to verify a real completion.`,
+            latencyMs: Math.round(performance.now() - started),
+            modelCount: combos,
+            lastCheckedAt: checkedAt,
+          };
+          this.healthCache = { at: Date.now(), value: result };
+          return { ...result };
+        }
+        const detail = providerError?.code === "auth_error"
+          ? `Gateway is reachable at ${baseResult.baseUrl}, but /v1/models rejected the request (HTTP ${providerError.options.status ?? 401}). Add a valid OmniRoute API key in Connections.`
+          : `Gateway health is reachable, but model discovery failed: ${redactString((error as Error).message).slice(0, 160)}`;
+        const result: ProviderHealth = {
+          ...baseResult,
+          status: "error",
+          detail,
+          latencyMs: Math.round(performance.now() - started),
+          lastCheckedAt: checkedAt,
+        };
+        this.healthCache = { at: Date.now(), value: result };
+        return { ...result };
+      }
     }
     try {
       const raw = await this.listModels(true);

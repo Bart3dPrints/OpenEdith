@@ -17,6 +17,7 @@ import type { MemoryService } from "../memory/service";
 import type { ApprovalManager } from "../security/permissions";
 import type { SettingsService } from "../settings/service";
 import type { AppDatabase } from "../storage/database";
+import type { AudioOutputGuard } from "../voice/guard";
 import { analyzeNoise, type NoiseAnalysis } from "../voice/noise";
 import type { SpeechToTextService } from "../voice/stt";
 import { extractBase64 } from "../voice/text";
@@ -37,7 +38,14 @@ export interface ConversationServiceDeps {
   events: EventBus;
   clock: Clock;
   logger?: Logger;
+  /** Optional guard: when audible output is actually possible, the follow-up timer waits for speech completion. */
+  guard?: AudioOutputGuard;
 }
+
+/** Delay before a failed turn leaves the recovering_error state and returns to standby. */
+const ERROR_RECOVERY_MS = 1500;
+/** Upper bound for waiting on speech synthesis/playback completion before resuming follow-up listening. */
+const SPEECH_OUTPUT_WATCHDOG_MS = 45_000;
 
 export interface HandleTextInput {
   text: string;
@@ -71,6 +79,10 @@ export class ConversationService {
   private lastModel: string | null = null;
   private lastNoise: NoiseAnalysis = analyzeNoise({ rms: 0, noiseFloor: 0.004, mode: "auto" });
   private readonly noop: EmitStream = noopEmit;
+  private recoveryTimer: ReturnType<Clock["setTimeout"]> | null = null;
+  private speechWatchdog: ReturnType<Clock["setTimeout"]> | null = null;
+  private unsubscribeSpeech: (() => void) | null = null;
+  private initialized = false;
 
   constructor(private readonly deps: ConversationServiceDeps) {}
 
@@ -80,6 +92,87 @@ export class ConversationService {
       const latest = this.deps.db.listConversations(1)[0];
       if (latest) this.deps.machine.setConversationId(latest.id);
     }
+    if (!this.initialized) {
+      this.initialized = true;
+      // When audible output is enabled in a release configuration, follow-up timing starts
+      // after playback actually completes (or is cancelled/blocked/skipped), never mid-reply.
+      const offCompleted = this.deps.events.on("speech.completed", () => {
+        this.completeSpeech();
+      });
+      const offBlocked = this.deps.events.on("speech.blocked", () => {
+        this.completeSpeech();
+      });
+      this.unsubscribeSpeech = () => {
+        offCompleted();
+        offBlocked();
+      };
+    }
+  }
+
+  dispose(): void {
+    this.unsubscribeSpeech?.();
+    this.unsubscribeSpeech = null;
+    this.initialized = false;
+    this.clearRecoveryTimer();
+    this.clearSpeechWatchdog();
+  }
+
+  private unrefTimer(timer: ReturnType<Clock["setTimeout"]>): void {
+    if (typeof timer === "object" && timer && "unref" in timer && typeof (timer as { unref?: () => void }).unref === "function") {
+      (timer as { unref: () => void }).unref();
+    }
+  }
+
+  private clearRecoveryTimer(): void {
+    if (this.recoveryTimer !== null) {
+      this.deps.clock.clearTimeout(this.recoveryTimer);
+      this.recoveryTimer = null;
+    }
+  }
+
+  private clearSpeechWatchdog(): void {
+    if (this.speechWatchdog !== null) {
+      this.deps.clock.clearTimeout(this.speechWatchdog);
+      this.speechWatchdog = null;
+    }
+  }
+
+  private scheduleRecovery(): void {
+    this.clearRecoveryTimer();
+    const timer = this.deps.clock.setTimeout(() => {
+      this.recoveryTimer = null;
+      if (this.deps.machine.state === "recovering_error") {
+        this.deps.machine.transition("standby", "error_recovered");
+      }
+    }, ERROR_RECOVERY_MS);
+    this.unrefTimer(timer);
+    this.recoveryTimer = timer;
+  }
+
+  private scheduleSpeechWatchdog(): void {
+    this.clearSpeechWatchdog();
+    const timer = this.deps.clock.setTimeout(() => {
+      this.speechWatchdog = null;
+      if (this.deps.machine.state === "speaking") {
+        this.completeSpeech("speech_output_timeout");
+      }
+    }, SPEECH_OUTPUT_WATCHDOG_MS);
+    this.unrefTimer(timer);
+    this.speechWatchdog = timer;
+  }
+
+  /**
+   * Called when speech synthesis/playback signals completion (or by the watchdog).
+   * Starts the follow-up window only if the conversation is actually waiting on speech.
+   */
+  completeSpeech(reason = "speech_output_complete"): ConversationSnapshot {
+    this.clearSpeechWatchdog();
+    if (this.deps.machine.state === "speaking") {
+      const snapshot = this.deps.machine.onResponseComplete();
+      this.deps.logger?.debug("speech output finished; follow-up listening starts", { reason });
+      return snapshot;
+    }
+    return this.deps.machine.snapshot();
   }
 
   getSnapshot(): ConversationSnapshot {
@@ -159,6 +252,8 @@ export class ConversationService {
     const emit = input.emit ?? this.noop;
     const source = input.source ?? "text";
     const settings = this.deps.settings.get();
+    this.clearRecoveryTimer();
+    this.clearSpeechWatchdog();
     const conversationId = this.ensureConversation(input.conversationId, raw);
     const machine = this.deps.machine;
     machine.setConversationId(conversationId);
@@ -229,6 +324,12 @@ export class ConversationService {
       });
       if (outcome.status === "failed" || outcome.status === "blocked") {
         machine.transition("recovering_error", "turn_failed");
+        this.scheduleRecovery();
+      } else if (this.shouldAwaitSpeechCompletion(this.deps.settings.get())) {
+        // Audible output is possible in this configuration: keep the follow-up timer idle
+        // and enter `speaking` until speech.completed (or the watchdog) fires.
+        machine.transition("speaking", "awaiting_speech_output");
+        this.scheduleSpeechWatchdog();
       } else {
         machine.onResponseComplete();
       }
@@ -252,8 +353,14 @@ export class ConversationService {
         error: { code: cancelled ? "cancelled" : code, message },
       };
       this.deps.events.emit("conversation.turn", { turnId, conversationId, status: "failed", errorCode: outcome.error?.code });
-      if (cancelled) machine.stopListening("cancelled");
-      else machine.transition("recovering_error", "turn_error");
+      this.clearSpeechWatchdog();
+      if (cancelled) {
+        this.clearRecoveryTimer();
+        machine.stopListening("cancelled");
+      } else {
+        machine.transition("recovering_error", "turn_error");
+        this.scheduleRecovery();
+      }
       const snapshot = machine.snapshot();
       emit("state", snapshot);
       emit("turn_complete", { outcome, conversationId, activeModel: this.lastModel, state: snapshot.state });
@@ -262,6 +369,15 @@ export class ConversationService {
     } finally {
       input.signal?.removeEventListener("abort", onExternalAbort);
       if (this.activeTurn === active) this.activeTurn = null;
+    }
+  }
+
+  private shouldAwaitSpeechCompletion(settings: ReturnType<SettingsService["get"]>): boolean {
+    if (!settings.voiceOutputEnabled) return false;
+    try {
+      return this.deps.guard?.canPlay() === true;
+    } catch {
+      return false;
     }
   }
 
@@ -275,6 +391,8 @@ export class ConversationService {
       this.deps.approvals.cancelForTurn(active.turnId);
       active.controller.abort();
     }
+    this.clearRecoveryTimer();
+    this.clearSpeechWatchdog();
     const snapshot = this.deps.machine.stopListening("cancelled");
     return snapshot;
   }
@@ -285,11 +403,15 @@ export class ConversationService {
       this.deps.approvals.cancelForTurn(active.turnId);
       active.controller.abort();
     }
+    this.clearRecoveryTimer();
+    this.clearSpeechWatchdog();
     return this.deps.machine.stopListening("stop_listening");
   }
 
   newConversation(): { conversationId: string } {
     if (this.activeTurn) this.cancelActive();
+    this.clearRecoveryTimer();
+    this.clearSpeechWatchdog();
     const created = this.deps.db.createConversation("New conversation");
     this.deps.machine.setConversationId(created.id);
     this.deps.machine.stopListening("new_conversation");

@@ -67,6 +67,8 @@ export interface ChatProvider {
 
 export interface RouterRequest {
   messages: ChatMessage[];
+  /** Optional conversation key so follow-up turns keep the same model when it is still suitable. */
+  sessionKey?: string;
   tools?: ToolDescriptor[];
   mode?: "auto" | "fast" | "balanced" | "reasoning" | "tools" | "coding" | "manual";
   manualModel?: string;

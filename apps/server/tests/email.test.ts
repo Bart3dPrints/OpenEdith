@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AppError } from "../src/core/errors";
-import { FIXTURE_ACCOUNT_EMAIL, FIXTURE_ACCOUNT_ID } from "../src/integrations/email/fixture";
+import { FIXTURE_ACCOUNT_EMAIL, FIXTURE_ACCOUNT_ID, FixtureEmailAdapter } from "../src/integrations/email/fixture";
+import { buildGmailRawMessage } from "../src/integrations/email/gmail";
 import { buildGmailQuery, messageMatchesFilters, parseEmailQuery } from "../src/integrations/email/query";
 import { makeTestApp } from "./helpers";
 
@@ -244,6 +245,166 @@ describe("email service with synthetic fixture mailbox", () => {
         caught = error;
       }
       expectAppError(caught, "empty_query", 422);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("folder, label, and in: operators are parsed, queried, and matched", () => {
+    const parsed = parseEmailQuery("scout in:inbox label:camping -unsubscribe");
+    expect(parsed.folder).toBe("inbox");
+    expect(parsed.label).toBe("camping");
+    expect(parsed.exclusions).toEqual(["unsubscribe"]);
+    const gmail = buildGmailQuery(parsed);
+    expect(gmail).toContain("in:inbox");
+    expect(gmail).toContain('label:"camping"');
+    expect(gmail).toContain("-unsubscribe");
+    const base = { subject: "Camping trip", from: "leader@example.test", to: ["family.mailbox@example.test"], body: "Pack list", date: "2026-12-10T12:00:00.000Z", unread: false };
+    expect(messageMatchesFilters({ ...base, labels: ["INBOX", "CAMPING"], folder: "INBOX", parsed: parseEmailQuery("in:inbox label:camping") })).toBe(true);
+    expect(messageMatchesFilters({ ...base, labels: ["INBOX"], folder: "INBOX", parsed: parseEmailQuery("in:inbox label:camping") })).toBe(false);
+    expect(messageMatchesFilters({ ...base, labels: ["SENT"], folder: "SENT", parsed: parseEmailQuery("in:inbox") })).toBe(false);
+  });
+
+  test("Gmail raw messages encode headers and strip CRLF header injection", () => {
+    const raw = buildGmailRawMessage({
+      to: ["friend@example.test"],
+      subject: "Hello\r\nBcc: evil@example.test",
+      body: "Camping plans\nSee you there",
+    });
+    const decoded = Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+    expect(decoded).toContain("To: friend@example.test\r\n");
+    expect(decoded).toContain("Subject: Hello Bcc: evil@example.test\r\n");
+    expect(decoded.split("\r\n").filter((line) => line.toLowerCase().startsWith("bcc:")).length).toBe(0);
+    expect(decoded).toContain("Content-Type: text/plain; charset=UTF-8");
+    expect(decoded.endsWith("Camping plans\nSee you there\r\n")).toBe(true);
+  });
+
+  test("attachment metadata is listed without downloading", async () => {
+    const ctx = await makeTestApp({ fixtures: true });
+    try {
+      const withAttachment = await ctx.app.services.email.attachments(FIXTURE_ACCOUNT_ID, "fixture-msg-013");
+      expect(withAttachment.attachments.length).toBe(1);
+      expect(withAttachment.attachments[0]).toMatchObject({ filename: "Spring-Camping-Permission-Form.pdf", mimeType: "application/pdf" });
+      expect(withAttachment.detail).toContain("Only metadata");
+      const none = await ctx.app.services.email.attachments(FIXTURE_ACCOUNT_ID, "fixture-msg-001");
+      expect(none.attachments).toEqual([]);
+      expect(none.detail).toContain("no attachments");
+      const message = await ctx.app.services.email.read(FIXTURE_ACCOUNT_ID, "fixture-msg-013");
+      expect(message.hasAttachments).toBe(true);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("draft creation does not send, and sending requires explicit approval and valid input", async () => {
+    const ctx = await makeTestApp({ fixtures: true });
+    try {
+      const draft = await ctx.app.services.email.createDraft({
+        accountId: FIXTURE_ACCOUNT_ID,
+        to: ["friend@example.test"],
+        subject: "Draft only subject",
+        body: "This draft has not been sent.",
+      });
+      expect(draft.status).toBe("draft_created");
+      expect(draft.draftId).toStartWith("fixture-draft-");
+      expect(draft.detail).toContain("not sent");
+      const draftSearch = await ctx.app.services.email.search({ query: "Draft only subject" });
+      expect(draftSearch.status).toBe("no_results");
+
+      let caught: unknown;
+      try {
+        await ctx.app.services.email.send({ accountId: FIXTURE_ACCOUNT_ID, to: ["friend@example.test"], subject: "Draft only subject", body: "Unapproved send", approved: false });
+      } catch (error) {
+        caught = error;
+      }
+      expectAppError(caught, "email_send_requires_approval", 403);
+      expect((await ctx.app.services.email.search({ query: "Draft only subject" })).status).toBe("no_results");
+
+      const sent = await ctx.app.services.email.send({ accountId: FIXTURE_ACCOUNT_ID, to: ["friend@example.test"], subject: "Draft only subject", body: "Approved send body", approved: true });
+      expect(sent.accepted).toBe(true);
+      expect(sent.sentId).toStartWith("fixture-sent-");
+      const found = await ctx.app.services.email.search({ query: "Draft only subject" });
+      expect(found.status).toBe("ok");
+      expect(found.messages.some((message) => message.id === sent.sentId && message.folder === "SENT")).toBe(true);
+
+      caught = undefined;
+      try {
+        await ctx.app.services.email.createDraft({ accountId: FIXTURE_ACCOUNT_ID, to: ["not-an-email"], subject: "Bad", body: "Bad" });
+      } catch (error) {
+        caught = error;
+      }
+      expectAppError(caught, "invalid_email_address", 422);
+      caught = undefined;
+      try {
+        await ctx.app.services.email.createDraft({ accountId: FIXTURE_ACCOUNT_ID, to: ["friend@example.test"], subject: "", body: "Body" });
+      } catch (error) {
+        caught = error;
+      }
+      expectAppError(caught, "missing_subject", 422);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("threads group scout results with participants and counts", async () => {
+    const ctx = await makeTestApp({ fixtures: true });
+    try {
+      const result = await ctx.app.services.email.threads({ query: "scout" });
+      expect(result.status).toBe("ok");
+      expect(result.threadCount).toBe(10);
+      expect(result.threads.length).toBe(10);
+      expect(result.threads[0]!.subject).toBeTruthy();
+      expect(result.threads[0]!.participants.length).toBeGreaterThan(0);
+      expect(result.threads[0]!.messageCount).toBe(1);
+      expect(result.detail).toContain("conversation thread");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("multi-account search combines results from every connected account", async () => {
+    const ctx = await makeTestApp({ fixtures: true });
+    try {
+      ctx.app.services.email.registerAdapter("fixture-copy", new FixtureEmailAdapter("second-account"));
+      ctx.app.services.email.ensureFixtureAccount();
+      // The database view restricts providers to the built-in set; the service adapter map accepts registered provider names.
+      ctx.app.services.db.upsertEmailAccount({ id: "second-account", provider: "fixture-copy" as "fixture", email: "second@example.test", label: "Second synthetic mailbox", connected: true, scopes: ["fixture:read"] });
+      const result = await ctx.app.services.email.search({ query: "scout", limit: 25 });
+      expect(result.status).toBe("ok");
+      expect(result.messages.length).toBe(20);
+      expect(result.accountEmail).toContain(FIXTURE_ACCOUNT_EMAIL);
+      expect(result.accountEmail).toContain("second@example.test");
+      expect(new Set(result.messages.map((message) => message.accountId))).toEqual(new Set([FIXTURE_ACCOUNT_ID, "second-account"]));
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  test("diagnostics report configuration and token status without exposing secret values", async () => {
+    const ctx = await makeTestApp({ fixtures: true });
+    try {
+      let report = await ctx.app.services.email.diagnostics();
+      expect(report.anyConnected).toBe(true);
+      const fixture = report.accounts.find((account) => account.id === FIXTURE_ACCOUNT_ID)!;
+      expect(fixture.usable).toBe(true);
+      expect(fixture.canSend).toBe(true);
+      expect(fixture.missingScopes).toEqual([]);
+      const gmail = report.providers.find((provider) => provider.provider === "gmail")!;
+      expect(gmail.configured).toBe(false);
+      expect(gmail.missing.length).toBeGreaterThan(0);
+      expect(JSON.stringify(report)).not.toContain("secret-value");
+      await ctx.secrets.set("oauth.google.clientId", "client-id.example");
+      await ctx.secrets.set("oauth.google.clientSecret", "secret-value.example");
+      await ctx.secrets.set("oauth.microsoft.clientId", "ms-client-id.example");
+      report = await ctx.app.services.email.diagnostics();
+      expect(report.providers.find((provider) => provider.provider === "gmail")!.configured).toBe(true);
+      expect(report.providers.find((provider) => provider.provider === "outlook")!.configured).toBe(true);
+      expect(JSON.stringify(report)).not.toContain("secret-value");
+      await ctx.secrets.set(`email.${FIXTURE_ACCOUNT_ID}.token`, JSON.stringify({ accessToken: "not-returned", expiresAt: Date.now() + 600_000 }));
+      const status = await ctx.app.services.oauth.accountTokenStatus({ id: "acct-1", provider: "gmail", email: "user@example.test", label: "Gmail", connected: true, scopes: ["https://www.googleapis.com/auth/gmail.compose"], createdAt: new Date().toISOString() });
+      expect(status.usable).toBe(false);
+      expect(status.hasRefreshToken).toBe(false);
+      expect(JSON.stringify(status)).not.toContain("not-returned");
     } finally {
       await ctx.cleanup();
     }

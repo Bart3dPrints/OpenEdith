@@ -17,7 +17,7 @@ Other overriding rules for the current development mission:
 - Never play sound, speak, or change system volume, mute state, or audio devices. Keep audible output behind a hard development guard.
 - Do not use paid services, paid API keys, or paid fallbacks. Do not install Ollama, LM Studio, llama.cpp, or any local conversational model.
 - Preserve the existing OpenUltron installation, configuration, credentials, app, and functionality.
-- Keep the GitHub repository private until the user explicitly approves a public release.
+- The user made the GitHub repository public during Phase 2. Every commit must be audited for secrets and unnecessary personal information before pushing.
 - Do not bypass operating-system permissions or security controls.
 - Do not claim unverified functionality. Separate implementation-complete, automated-test-verified, and human-acceptance-verified work.
 
@@ -184,7 +184,7 @@ All audio tests are silent. Synthetic WAV generation is not audible-playback ver
 
 Independent review passes for architecture, voice, conversation, tools, providers, settings, UI, security, privacy, performance, platforms, installers, and docs. Search for unimplemented functions, placeholders, fake success, dead controls, races, wrong permissions, silent failures, secrets, stale assumptions, leaks, duplicate listeners, loops, and broken imports. Fix confirmed defects and rerun regressions.
 
-Maintain the private repository with meaningful commits. Free CI only: lint, typecheck, tests, secret scan, dependency review, macOS/Windows builds and installer artifacts. No secrets in logs/artifacts. Document signing/notarization limits; never bypass OS security. Prereleases only; no public release without approval.
+Maintain the public repository with meaningful commits on a development branch, reviewed before pushing to `main`. Free CI only: lint, typecheck, tests, secret scan, dependency review, macOS/Windows builds and installer artifacts. No secrets or unnecessary personal information in logs/artifacts. Document signing/notarization limits; never bypass OS security.
 
 ## 18. Delivery
 

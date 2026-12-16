@@ -1,6 +1,42 @@
 # Changelog
 
-All notable changes to OpenEdith are recorded here. The format follows Keep a Changelog; versions use Semantic Versioning. OpenEdith 0.1.0 is a private development build.
+All notable changes to OpenEdith are recorded here. The format follows Keep a Changelog; versions use Semantic Versioning. OpenEdith is a free-cloud-only, silent-in-development personal assistant; the repository is public.
+
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- **Emerald particle HUD:** three-column command deck (transcript, central neural particle orb, system telemetry), Canvas2D `orbEngine` with real state/mic-level modulation, idle throttling and reduced-motion support, compact mode, 8 px legible rail labels, QA screenshots in `docs/screenshots/`.
+- **Capabilities & first-time setup dashboard:** 18 real capability rows (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `verified`) with OS settings links, refresh, and a live free-cloud completion test that reports the real model/latency/reply.
+- **Connections:** per-provider *Test connection* through a real cloud completion (`OPENEDITH_OK` marker required for `verified: true`), live TTS voice catalog, clearly worded read-only Keychain status.
+- **Voice input pipeline:** continuous AudioWorklet PCM capture with ScriptProcessor fallback, zero-gain sink, 0.75 s pre-roll ring buffer, WAV encoding, adaptive VAD, watchdog, automatic restart on listening state, visibility/focus recovery, device changes, classified error titles, diagnostic history (24 entries), no playback APIs in the HUD.
+- **Continuous conversation:** follow-up window starts after the response actually completes (text completion when audible output is off), speech started before expiry keeps the window open, 1.5 s error recovery, 45 s speech watchdog, duplicate-transcription guard, `FOLLOWUP_SPEECH_GRACE_MS`.
+- **Cloud AI:** `testProviderConnection`, routing classification for chat/coding/reasoning/web/computer tasks, performance-aware sticky model selection, streaming reasoning-aware connection test, OmniRoute live chat via existing `ultron-free` combo (verified chat, streaming, instruction following, reasoning, tool call + result continuation), 120 s Bun idle timeout for long reasoning turns.
+- **Real tools (38 total):** `app_activate`, `app_launch`, `app_quit`, `app_list`, `windows_list`, `browser_open`, `calendar_upcoming`, `clipboard_read`, `clipboard_write`, `directory_create`, `document_create`, `spreadsheet_create`, `file_create`, `file_delete`, `file_list`, `file_move`, `file_organize`, `file_read`, `file_search`, `file_write`, `email_attachments`, `email_draft_create`, `email_read`, `email_search`, `email_send`, `email_threads`, `memory_forget`, `memory_list`, `memory_save`, `reminder_create`, `screen_capture`, `shell_run`, `system_info`, `task_cancel`, `tasks_list`, `web_fetch`, `web_research`, `web_search`; verified outcomes, PathGuard, approvals, untrusted tool output.
+- **Agent loop:** tool-call ID dedupe, max 8 calls per step, loop protection after 3 identical calls, `unverified_action_claim` when a text-only answer claims a real-world action, planner/verifier collaboration.
+- **Email:** pagination, folders/labels, thread summaries, attachment metadata, draft creation, approved send, `EmailService.diagnostics()`, Gmail compose and Outlook `Mail.ReadWrite`/`Mail.Send` scopes, synthetic attachment fixtures, new API routes (no raw send route).
+- **Calendar:** macOS Calendar AppleScript fallback with parser and `GET /api/calendar/upcoming`.
+- **Speech output architecture:** `SpeechOutputService`, `SpeechPlaybackQueue`, `DevBlockedSink`, `NoopSink`, events `voice.synthesis`, `speech.blocked`, `speech.completed`, cancel endpoint; synthesis, file, authorization, playback and conversation completion are separate; playback remains blocked in development.
+- **Settings:** every control wired to backend settings; HUD change observed by backend and persisted; new wake/voice/noise/follow-up/collaboration controls; honest notes for unavailable speaker verification.
+- **Security & privacy:** OAuth result page escaping, strict placeholder scan in `scripts/verify.ts`, CSP `script-src 'self'` (no inline script), Tauri `open_external_url` command with scheme allowlist, `Info.plist` microphone/AppleEvents/Calendar usage descriptions, removed personal path/hardware details from tracked docs, public-repo audit (`docs/PHASE2_SECURITY_AUDIT.md`).
+- **Tests:** `api-phase2.test.ts`, `capabilities.test.ts`, `speech-output.test.ts`, `tools.test.ts`, `orbEngine.test.ts`, extended voice/providers/conversation/agent/email tests; total 197 backend + 42 HUD passing.
+
+### Fixed
+
+- OmniRoute health no longer reports `auth_error` when only `/v1/models` requires a client key; built-in free combo remains usable and the UI asks for a real completion test.
+- Connection test and live check allow enough tokens for reasoning models whose hidden reasoning consumed the small token budget and returned an empty completion.
+- Built-in OmniRoute fallback lists only the existing `ultron-free` combo instead of advertising a non-existent `edith-free`.
+- Top bar and telemetry no longer show microphone as active while local capture is off during a text-turn follow-up window.
+- Live check file-tool scratch directory now stays inside PathGuard's allowed home root and is removed afterwards.
+- Bun HTTP idle timeout raised from 10 s to 120 s for long model/tool turns.
+- Removed unsupported claims from HUD copy (for example `edith-free` wording in Connections).
+
+### Known limitations
+
+- Live cloud STT/TTS, live Gmail/Outlook OAuth, real microphone wake flow in the installed app, Windows build/runtime, speaker recognition and audible output remain unverified or blocked as documented in `VERIFICATION_REPORT.md`.
+- `edith-free` OmniRoute combo was not created.
+- macOS app is ad-hoc signed and not notarized.
+- Git author metadata in two 0.1.0 commits still contains a personal email address; not rewritten without user approval.
 
 ## [0.1.0] - 2026-12-16
 

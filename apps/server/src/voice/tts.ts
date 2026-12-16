@@ -48,8 +48,66 @@ export interface TtsResult {
   mimeType: string;
   filePath: string;
   audioBase64: string;
+  /** Size of the generated audio artifact in bytes. */
+  bytes: number;
+  /** Rough duration estimate in milliseconds (computed from WAV frames or bitrate heuristic). */
+  durationMsEstimate: number;
+  /**
+   * Synthesis never authorizes playback. Playback authorization is a separate step
+   * (see voice/output.ts): it requires both the development/release guard and the user's
+   * voiceOutputEnabled setting.
+   */
   playbackAllowed: boolean;
   guard: ReturnType<AudioOutputGuard["status"]>;
+}
+
+export interface TtsVoiceOption {
+  id: string;
+  label: string;
+  style?: string;
+}
+
+export interface TtsVoiceCatalog {
+  provider: string;
+  configured: boolean;
+  availability: "documented" | "configured_only" | "unavailable";
+  voices: TtsVoiceOption[];
+  detail: string;
+}
+
+/**
+ * Voices documented for OpenAI-compatible `/audio/speech` endpoints (for example the
+ * OpenAI-compatible cloud providers EDITH can target). Only these documented IDs are
+ * offered; the settings screen never lists a voice that the provider cannot generate.
+ */
+export const OPENAI_COMPATIBLE_VOICES: readonly TtsVoiceOption[] = [
+  { id: "alloy", label: "Alloy", style: "balanced neutral" },
+  { id: "ash", label: "Ash", style: "clear male" },
+  { id: "ballad", label: "Ballad", style: "warm British-style male" },
+  { id: "coral", label: "Coral", style: "warm female" },
+  { id: "echo", label: "Echo", style: "crisp male" },
+  { id: "fable", label: "Fable", style: "expressive British-style narrator" },
+  { id: "nova", label: "Nova", style: "bright female" },
+  { id: "onyx", label: "Onyx", style: "deep male" },
+  { id: "sage", label: "Sage", style: "calm female" },
+  { id: "shimmer", label: "Shimmer", style: "soft female" },
+  { id: "verse", label: "Verse", style: "expressive neutral" },
+] as const;
+
+export function estimateSpeechDurationMs(mimeType: string, audio: Buffer): number {
+  if (audio.length === 0) return 0;
+  const lower = mimeType.toLowerCase();
+  if (lower.includes("wav") || (audio.length >= 12 && audio.toString("ascii", 0, 4) === "RIFF")) {
+    try {
+      const parsed = parseWav16(audio);
+      const frames = parsed.samples[0]?.length ?? 0;
+      if (parsed.sampleRate > 0 && frames > 0) return Math.round((frames / parsed.sampleRate) * 1000);
+    } catch {
+      // Fall through to the bitrate heuristic below (for example 24-bit WAV).
+    }
+  }
+  // Speech audio encoded around 128 kbps is roughly 16 KB per second.
+  return Math.max(300, Math.round((audio.length / 16_000) * 1000));
 }
 
 function join(base: string, path: string): string {
@@ -276,6 +334,41 @@ export class TextToSpeechService {
     return { provider: resolved.id, configured: true, detail };
   }
 
+  /**
+   * Lists only voices that the resolved provider is known to accept. A saved provider
+   * is not the same as a verified live connection; `detail` stays factual.
+   */
+  async voices(overrides: TtsOverrides = {}): Promise<TtsVoiceCatalog> {
+    const settings = this.effectiveSettings(overrides);
+    const { resolved, detail } = await this.resolve(overrides);
+    if (!resolved) {
+      return { provider: settings.ttsProvider, configured: false, availability: "unavailable", voices: [], detail };
+    }
+    if (resolved.id === "openai-compatible") {
+      return {
+        provider: resolved.id,
+        configured: true,
+        availability: "documented",
+        voices: [...OPENAI_COMPATIBLE_VOICES],
+        detail: `Documented OpenAI-compatible voices. Your endpoint may support a different voice set; EDITH sends the selected ID unchanged. Model: ${resolved.model}.`,
+      };
+    }
+    // NVIDIA NIM speech endpoints differ by model; no public fixed catalog is assumed.
+    const configuredVoice = settings.ttsVoice.trim();
+    const voices: TtsVoiceOption[] = configuredVoice
+      ? [{ id: configuredVoice, label: configuredVoice, style: "configured voice" }]
+      : [];
+    return {
+      provider: resolved.id,
+      configured: true,
+      availability: voices.length > 0 ? "configured_only" : "unavailable",
+      voices,
+      detail: voices.length > 0
+        ? `The ${resolved.id} speech endpoint is model-specific; only the configured voice ID is listed. Choose another voice only if that cloud model documents it.`
+        : `The ${resolved.id} speech endpoint is model-specific and no voice is configured yet. Enter a voice ID from the provider's documentation in Settings.`,
+    };
+  }
+
   async synthesize(text: string, overrides: TtsOverrides = {}): Promise<TtsResult> {
     const settings = this.effectiveSettings(overrides);
     const cleanInput = text.trim();
@@ -344,7 +437,9 @@ export class TextToSpeechService {
         mimeType,
         filePath,
         audioBase64: audio.toString("base64"),
-        // Playback exists only outside development mode with explicit opt-in. This build never plays audio.
+        bytes: audio.byteLength,
+        durationMsEstimate: estimateSpeechDurationMs(mimeType, audio),
+        // Synthesis never authorizes playback. This build never plays audio.
         playbackAllowed: false,
         guard,
       };

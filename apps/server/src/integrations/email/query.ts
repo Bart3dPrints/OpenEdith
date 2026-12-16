@@ -21,6 +21,8 @@ export interface ParsedEmailQuery {
   subject?: string;
   after?: string;
   before?: string;
+  folder?: string;
+  label?: string;
   readState: EmailReadState;
 }
 
@@ -50,7 +52,9 @@ export function parseEmailQuery(raw: string, readState?: EmailReadState): Parsed
     if (lower.startsWith("before:")) { result.before = stripQuotes(token.slice(7)); continue; }
     if (token === "is:unread") { result.readState = "unread"; continue; }
     if (token === "is:read") { result.readState = "read"; continue; }
-    if (lower.startsWith("in:") || lower.startsWith("label:") || lower.startsWith("folder:")) continue;
+    if (lower.startsWith("in:")) { result.folder = stripQuotes(token.slice(3)); continue; }
+    if (lower.startsWith("label:")) { result.label = stripQuotes(token.slice(6)); continue; }
+    if (lower.startsWith("folder:")) { result.folder = stripQuotes(token.slice(7)); continue; }
     plain += ` ${token}`;
   }
   const cleanedPlain = plain.replace(/"/g, " ").replace(/\s+/g, " ").trim();
@@ -92,6 +96,12 @@ export function buildGmailQuery(parsed: ParsedEmailQuery): string {
   };
   if (parsed.after) parts.push(`after:${normalizeDate(parsed.after)}`);
   if (parsed.before) parts.push(`before:${normalizeDate(parsed.before)}`);
+  if (parsed.folder) {
+    const folder = parsed.folder.replace(/["\s]/g, "").toLowerCase();
+    const systemFolders = new Set(["inbox", "sent", "drafts", "spam", "trash", "starred", "important", "all", "unread"]);
+    parts.push(systemFolders.has(folder) ? `in:${folder}` : `label:"${parsed.folder.replace(/"/g, "")}"`);
+  }
+  if (parsed.label) parts.push(`label:"${parsed.label.replace(/"/g, "")}"`);
   for (const excluded of parsed.exclusions) {
     const clean = excluded.replace(/"/g, "");
     if (/[\s]/.test(clean)) parts.push(`-"${clean}"`);
@@ -110,6 +120,8 @@ export function messageMatchesFilters(input: {
   body: string;
   date: string;
   unread: boolean;
+  labels?: string[];
+  folder?: string;
 }): boolean {
   const { parsed } = input;
   if (parsed.readState === "unread" && !input.unread) return false;
@@ -117,6 +129,19 @@ export function messageMatchesFilters(input: {
   if (parsed.from && !input.from.toLowerCase().includes(parsed.from.toLowerCase())) return false;
   if (parsed.to && !input.to.join(" ").toLowerCase().includes(parsed.to.toLowerCase())) return false;
   if (parsed.subject && !input.subject.toLowerCase().includes(parsed.subject.toLowerCase())) return false;
+  const labels = (input.labels ?? []).map((value) => value.toLowerCase());
+  const folder = (input.folder ?? "").toLowerCase();
+  if (parsed.folder) {
+    const wanted = parsed.folder.toLowerCase();
+    const systemAliases: Record<string, string[]> = { inbox: ["inbox"], sent: ["sent"], drafts: ["draft", "drafts"], spam: ["spam", "junk"], trash: ["trash", "deleted"], starred: ["starred"], important: ["important"] };
+    const aliases = systemAliases[wanted] ?? [wanted];
+    const matched = aliases.some((alias) => labels.includes(alias) || folder === alias);
+    if (!matched) return false;
+  }
+  if (parsed.label) {
+    const wanted = parsed.label.toLowerCase();
+    if (!labels.some((label) => label === wanted || label.includes(wanted))) return false;
+  }
   const time = Date.parse(input.date);
   if (parsed.after && Number.isFinite(Date.parse(parsed.after)) && time < Date.parse(parsed.after)) return false;
   if (parsed.before && Number.isFinite(Date.parse(parsed.before)) && time > Date.parse(parsed.before) + 86_400_000 - 1) return false;

@@ -32,8 +32,8 @@ interface CachedToken {
   scope?: string;
 }
 
-const GOOGLE_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.readonly"];
-const MICROSOFT_SCOPES = ["offline_access", "User.Read", "Mail.Read", "Calendars.Read"];
+const GOOGLE_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.compose", "https://www.googleapis.com/auth/calendar.readonly"];
+const MICROSOFT_SCOPES = ["offline_access", "User.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.Read"];
 
 function base64Url(buffer: Buffer): string {
   return buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
@@ -44,7 +44,7 @@ function htmlEscape(text: string): string {
 }
 
 export function oauthResultPage(title: string, message: string, ok: boolean): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${htmlEscape(title)} · OpenEdith</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#050807;color:#e8f5ee;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:560px;padding:36px;border:1px solid ${ok ? "#1f6b4f" : "#7a2d2d"};border-radius:18px;background:#0a1210}h1{font-size:20px;margin:0 0 12px;color:${ok ? "#54e6a5" : "#ff8c8c"}}p{line-height:1.6;color:#b9cfc4;margin:0}code{color:#54e6a5}</style></head><body><main><h1>${htmlEscape(title)}</h1><p>${message}</p></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${htmlEscape(title)} · OpenEdith</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#050807;color:#e8f5ee;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:560px;padding:36px;border:1px solid ${ok ? "#1f6b4f" : "#7a2d2d"};border-radius:18px;background:#0a1210}h1{font-size:20px;margin:0 0 12px;color:${ok ? "#54e6a5" : "#ff8c8c"}}p{line-height:1.6;color:#b9cfc4;margin:0}code{color:#54e6a5}</style></head><body><main><h1>${htmlEscape(title)}</h1><p>${htmlEscape(message)}</p></main></body></html>`;
 }
 
 export class OAuthService {
@@ -145,7 +145,7 @@ export class OAuthService {
 
   async handleCallback(params: { code?: string | null; state?: string | null; error?: string | null; errorDescription?: string | null }): Promise<{ ok: boolean; title: string; message: string; accountId?: string; provider?: OAuthProvider }> {
     if (params.error) {
-      return { ok: false, title: "Connection cancelled", message: `The provider returned: ${htmlEscape((params.errorDescription || params.error).slice(0, 300))}` };
+      return { ok: false, title: "Connection cancelled", message: `The provider returned: ${(params.errorDescription || params.error).slice(0, 300)}` };
     }
     const state = params.state ?? "";
     const pending = this.pending.get(state);
@@ -156,7 +156,7 @@ export class OAuthService {
     try {
       creds = await this.credentials(pending.provider);
     } catch (error) {
-      return { ok: false, title: "OAuth not configured", message: htmlEscape((error as Error).message) };
+      return { ok: false, title: "OAuth not configured", message: (error as Error).message };
     }
     let tokenResponse: { status: number; body: Record<string, unknown>; text: string };
     try {
@@ -169,11 +169,11 @@ export class OAuthService {
         code_verifier: pending.codeVerifier,
       });
     } catch (error) {
-      return { ok: false, title: "Connection failed", message: htmlEscape((error as Error).message) };
+      return { ok: false, title: "Connection failed", message: (error as Error).message };
     }
     if (tokenResponse.status >= 400 || typeof tokenResponse.body.access_token !== "string") {
       const detail = typeof tokenResponse.body.error_description === "string" ? tokenResponse.body.error_description : typeof tokenResponse.body.error === "string" ? tokenResponse.body.error : `HTTP ${tokenResponse.status}`;
-      return { ok: false, title: "Connection failed", message: htmlEscape(redactString(detail).slice(0, 300)) };
+      return { ok: false, title: "Connection failed", message: redactString(detail).slice(0, 300) };
     }
     const accessToken = tokenResponse.body.access_token as string;
     const refreshToken = typeof tokenResponse.body.refresh_token === "string" ? tokenResponse.body.refresh_token : null;
@@ -186,7 +186,7 @@ export class OAuthService {
     try {
       email = await this.fetchEmail(pending.provider, accessToken);
     } catch (error) {
-      return { ok: false, title: "Account lookup failed", message: htmlEscape((error as Error).message) };
+      return { ok: false, title: "Account lookup failed", message: (error as Error).message };
     }
     if (!email) return { ok: false, title: "Account lookup failed", message: "The provider did not return an email address for the authorized account." };
     const id = randomUUID();
@@ -203,7 +203,7 @@ export class OAuthService {
     return {
       ok: true,
       title: "Account connected",
-      message: `Connected <strong>${htmlEscape(email)}</strong> to OpenEdith. You can close this tab and return to the HUD.`,
+      message: `Connected ${email} to OpenEdith. You can close this tab and return to the HUD.`,
       accountId: id,
       provider: pending.provider,
     };
@@ -266,6 +266,48 @@ export class OAuthService {
     await this.secrets.delete(`email.${accountId}.refreshToken`);
     await this.secrets.delete(`email.${accountId}.token`);
     return this.db.deleteEmailAccount(accountId);
+  }
+
+  /** Non-secret setup diagnostics for one OAuth provider. Never returns credential values. */
+  async providerConfigStatus(provider: OAuthProvider): Promise<{ provider: OAuthProvider; configured: boolean; hasClientId: boolean; hasClientSecret: boolean; redirectUri: string; missing: string[] }> {
+    const prefix = provider === "gmail" ? "oauth.google" : "oauth.microsoft";
+    const clientId = (await this.secrets.get(`${prefix}.clientId`)) || (provider === "gmail" ? this.env().GOOGLE_OAUTH_CLIENT_ID : this.env().MICROSOFT_OAUTH_CLIENT_ID) || "";
+    const clientSecret = (await this.secrets.get(`${prefix}.clientSecret`)) || (provider === "gmail" ? this.env().GOOGLE_OAUTH_CLIENT_SECRET : this.env().MICROSOFT_OAUTH_CLIENT_SECRET) || "";
+    const missing: string[] = [];
+    if (!clientId) missing.push(`${provider === "gmail" ? "Google" : "Microsoft"} OAuth client ID`);
+    if (provider === "gmail" && !clientSecret) missing.push("Google OAuth client secret");
+    return { provider, configured: missing.length === 0, hasClientId: Boolean(clientId), hasClientSecret: Boolean(clientSecret), redirectUri: this.redirectUri(), missing };
+  }
+
+  /** Non-secret token health for a connected account. Never returns token values. */
+  async accountTokenStatus(account: EmailAccountView): Promise<{ accountId: string; email: string; provider: string; hasRefreshToken: boolean; accessTokenCached: boolean; accessTokenExpiresAt?: string; expired: boolean; usable: boolean }> {
+    if (account.provider === "fixture") {
+      return { accountId: account.id, email: account.email, provider: account.provider, hasRefreshToken: false, accessTokenCached: false, expired: false, usable: account.connected };
+    }
+    const refreshToken = await this.secrets.get(`email.${account.id}.refreshToken`);
+    const cachedRaw = await this.secrets.get(`email.${account.id}.token`);
+    let expiresAt: number | undefined;
+    if (cachedRaw) {
+      try {
+        const cached = JSON.parse(cachedRaw) as CachedToken;
+        if (typeof cached.expiresAt === "number") expiresAt = cached.expiresAt;
+      } catch {
+        // Treat a corrupt cache as no cache.
+      }
+    }
+    const cacheUsable = Boolean(cachedRaw && expiresAt && expiresAt > Date.now() + 60_000);
+    const expired = Boolean(expiresAt && expiresAt <= Date.now());
+    const config = await this.providerConfigStatus(account.provider);
+    return {
+      accountId: account.id,
+      email: account.email,
+      provider: account.provider,
+      hasRefreshToken: Boolean(refreshToken),
+      accessTokenCached: cacheUsable,
+      accessTokenExpiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined,
+      expired,
+      usable: Boolean(account.connected && (cacheUsable || (refreshToken && config.configured))),
+    };
   }
 
 }

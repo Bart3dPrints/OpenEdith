@@ -2,7 +2,7 @@ import type { Settings } from "./settings";
 
 export const APP_NAME = "OpenEdith";
 export const ASSISTANT_NAME = "EDITH";
-export const APP_VERSION = "0.1.0";
+export const APP_VERSION = "0.2.0";
 export const DEFAULT_PORT = 21420;
 export const DEV_HUD_PORT = 21421;
 export const API_VERSION = "v1";
@@ -288,6 +288,38 @@ export interface ApiError {
     message: string;
     details?: unknown;
   };
+}
+
+export type CapabilityStatus =
+  | "available"
+  | "connected"
+  | "permission_required"
+  | "auth_required"
+  | "unavailable"
+  | "error"
+  | "verified";
+
+export type CapabilityCategory = "voice" | "ai" | "productivity" | "computer" | "integrations" | "privacy";
+
+export interface CapabilityItem {
+  id: string;
+  title: string;
+  description: string;
+  category: CapabilityCategory;
+  status: CapabilityStatus;
+  detail: string;
+  action?: {
+    kind: "route" | "url" | "settings";
+    label: string;
+    target?: string;
+  };
+  checkedAt: string;
+}
+
+export interface CapabilityReport {
+  checkedAt: string;
+  platform: string;
+  capabilities: CapabilityItem[];
 }
 
 export interface StatusSnapshot {

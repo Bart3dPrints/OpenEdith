@@ -116,10 +116,37 @@ export function registerPersonalTools(registry: ToolRegistry, deps: { memory: Me
     },
   };
 
+  const taskCancelSchema = z.object({ id: z.string().trim().min(1).max(120) }).strict();
+  const taskCancel: ToolDefinition<typeof taskCancelSchema> = {
+    id: "task_cancel",
+    title: "Cancel task or reminder",
+    description: "Cancel a pending, paused, or running local reminder/background task by id. Completed, failed, or already-cancelled tasks are not changed.",
+    risk: "low",
+    parameters: { type: "object", properties: { id: { type: "string", description: "Task id from tasks_list." } }, required: ["id"], additionalProperties: false },
+    schema: taskCancelSchema,
+    platforms: ["all"],
+    timeoutMs: 4000,
+    summarize: (args) => ({ title: "Cancel task", summary: `Cancel local task ${args.id}.` }),
+    async execute(args) {
+      const existing = deps.db.getTask(args.id);
+      if (!existing) return fail("task_not_found", `No local task has id ${args.id}.`);
+      if (existing.status === "completed" || existing.status === "failed" || existing.status === "cancelled") {
+        return fail("task_not_cancellable", `Task ${args.id} is already ${existing.status} and was not changed.`);
+      }
+      const updated = deps.db.updateTask(args.id, { status: "cancelled" });
+      if (!updated) return fail("verification_failed", "The task cancel could not be verified.", "unverified");
+      const verified = deps.db.getTask(args.id)?.status === "cancelled";
+      if (!verified) return fail("verification_failed", "The task was not marked cancelled.", "unverified");
+      deps.events.emit("task.updated", { taskId: updated.id, status: "cancelled" });
+      return complete(`Cancelled local task “${updated.title}” (${updated.id}).`, { task: updated, verified: true }, { verified: true, statusAfter: "cancelled" });
+    },
+  };
+
   registry.register(memorySave);
   registry.register(memoryList);
   registry.register(memoryForget);
   registry.register(reminderCreate);
   registry.register(tasksList);
+  registry.register(taskCancel);
   void (undefined as unknown as MemoryRecord);
 }

@@ -1,68 +1,985 @@
 {
   "project": "OpenEdith",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "updatedAt": "2026-12-16",
   "environment": {
-    "platformTested": "macOS 26.6.2 arm64 (Apple M5 Pro, 24 GiB RAM)",
-    "tools": { "bun": "1.4.5", "rustc": "1.99.1" },
+    "platformTested": "macOS 26.6.2 arm64 (hardware details omitted)",
+    "tools": {
+      "bun": "1.4.5",
+      "rustc": "1.99.1"
+    },
     "windowsTested": false,
-    "liveProvidersTested": false,
-    "audibleOutputTested": false
+    "liveProvidersTested": true,
+    "audibleOutputTested": false,
+    "liveProvidersScope": "OmniRoute gateway (existing ultron-free combo): chat, streaming, instruction following, reasoning, tool call + continuation, multistep tool execution. Direct NVIDIA/OpenRouter/Groq keys, cloud STT/TTS, live OAuth email not tested.",
+    "tests": "197 backend (13 files) + 42 HUD (4 files)"
   },
-  "statusValues": ["Not started", "In progress", "Implemented, unverified", "Verified", "Blocked", "Failed"],
+  "statusValues": [
+    "Not started",
+    "In progress",
+    "Implemented, unverified",
+    "Verified",
+    "Blocked",
+    "Failed"
+  ],
   "requirements": [
-    { "id": "AUD-01", "area": "Audio", "title": "Hard code-level audio output guard; playback always blocked in dev/test", "status": "Verified", "implementation": "apps/server/src/voice/guard.ts, apps/desktop/src-tauri/src/main.rs", "tests": ["apps/server/tests/voice-guard.test.ts", "apps/server/tests/api.test.ts"], "evidence": "AudioOutputGuard tests pass; /api/audio/guard/check returns allowed:false; desktop forces EDITH_DEV_MODE=1", "platformTested": "macOS", "limitations": "No audible playback exists in this build; audible acceptance testing is pending explicit user approval" },
-    { "id": "AUD-02", "area": "Audio", "title": "Silent HUD: no audio playback APIs in HUD source or build", "status": "Verified", "implementation": "apps/hud/src, scripts/verify.ts", "tests": ["scripts/verify.ts HUD audio static check"], "evidence": "Static check over HUD source and dist reports 0 playback API matches", "platformTested": "macOS", "limitations": "AudioContext is used only for microphone level analysis; static check does not prove runtime silence in every future change" },
-    { "id": "AUD-03", "area": "Audio", "title": "Noise analysis: RMS, adaptive floor, speech thresholds, condition classification", "status": "Verified", "implementation": "apps/server/src/voice/noise.ts", "tests": ["apps/server/tests/noise.test.ts"], "evidence": "5 unit tests pass", "platformTested": "macOS", "limitations": "Heuristic classification from signal levels; not a trained acoustic model" },
-    { "id": "AUD-04", "area": "Voice", "title": "Wake phrase matching on cloud transcripts with custom phrases, sensitivity, typo tolerance, bounded history", "status": "Verified", "implementation": "apps/server/src/voice/wake.ts", "tests": ["apps/server/tests/wake.test.ts"], "evidence": "12 unit tests pass", "platformTested": "macOS", "limitations": "Runs on cloud STT transcripts, not on-device audio; live microphone not tested" },
-    { "id": "AUD-05", "area": "Voice", "title": "Cloud STT adapters (Groq, Deepgram, NVIDIA, compatible) with audio validation and error taxonomy", "status": "Verified", "implementation": "apps/server/src/voice/stt.ts", "tests": ["apps/server/tests/providers.test.ts"], "evidence": "Mocked HTTP tests verify endpoints, auth headers, form/raw payloads, invalid base64 rejection, 429/401 mapping", "platformTested": "macOS", "limitations": "Live provider calls not run; mocked network only" },
-    { "id": "AUD-06", "area": "Voice", "title": "Cloud TTS synthesis with voice, speed, pitch, pronunciation map and silent file output", "status": "Verified", "implementation": "apps/server/src/voice/tts.ts", "tests": ["apps/server/tests/voice-guard.test.ts"], "evidence": "Mocked HTTP tests verify MP3 and WAV requests, pitch shift, pronunciation replacement, error codes, playbackAllowed:false", "platformTested": "macOS", "limitations": "Live TTS endpoint not tested; pitch requires 16-bit PCM WAV" },
-    { "id": "AUD-07", "area": "Voice", "title": "Speaker recognition (anyone / enrolled-only / guest mode / deletion)", "status": "Blocked", "implementation": "apps/server/src/conversation/service.ts, apps/server/src/api/handler.ts", "tests": ["apps/server/tests/api.test.ts"], "evidence": "POST voice profile returns 501 speaker_enrollment_unavailable; enrolled-only wake returns 409 unless guest mode", "platformTested": "macOS", "limitations": "No free cloud speaker-embedding provider is implemented; local speaker AI models are not permitted without user authorization" },
-    { "id": "AUD-08", "area": "Voice", "title": "HUD microphone capture with level/VAD, device selection, wake history", "status": "Implemented, unverified", "implementation": "apps/hud/src/lib/voice.ts, apps/hud/src/hooks/useVoice.ts, apps/hud/src/components/VoicePanel.tsx", "tests": ["apps/hud/src/lib/voice.test.ts"], "evidence": "Pure-logic tests and HUD build pass", "platformTested": "macOS (build only)", "limitations": "Real browser/WebView microphone interaction not exercised" },
-    { "id": "CONV-01", "area": "Conversation", "title": "Finite-state conversation machine with distinct states", "status": "Verified", "implementation": "apps/server/src/conversation/machine.ts", "tests": ["apps/server/tests/conversation.test.ts"], "evidence": "State transition tests pass with FakeClock", "platformTested": "macOS", "limitations": "HUD orb visual rendering not reviewed in a browser" },
-    { "id": "CONV-02", "area": "Conversation", "title": "Follow-up listening default 30 s, range 5-300 s, starts after reply completion, resets, and speech before expiry wins", "status": "Verified", "implementation": "apps/server/src/conversation/machine.ts, apps/server/src/conversation/service.ts", "tests": ["apps/server/tests/conversation.test.ts"], "evidence": "FakeClock tests verify 29999/30000/30001 ms boundaries, reset, and timer cancellation on speech start", "platformTested": "macOS", "limitations": "Real audio timing depends on cloud STT latency" },
-    { "id": "CONV-03", "area": "Conversation", "title": "End-of-speech pause separate from follow-up duration", "status": "Verified", "implementation": "packages/contracts/src/settings.ts, apps/server/src/conversation/machine.ts", "tests": ["apps/server/tests/conversation.test.ts"], "evidence": "Changing endOfSpeechMs does not change the follow-up deadline; 300-5000 ms validation", "platformTested": "macOS", "limitations": "HUD slider not browser-tested" },
-    { "id": "CONV-04", "area": "Conversation", "title": "Unlimited conversation mode until explicitly stopped", "status": "Verified", "implementation": "apps/server/src/conversation/machine.ts", "tests": ["apps/server/tests/conversation.test.ts"], "evidence": "No deadline or timer; stays followup_listening after 24 h clock advance", "platformTested": "macOS", "limitations": "None" },
-    { "id": "CONV-05", "area": "Conversation", "title": "Barge-in, cancellation, and local stop commands", "status": "Verified", "implementation": "apps/server/src/conversation/service.ts", "tests": ["apps/server/tests/conversation.test.ts"], "evidence": "Local commands stop listening/cancel/goodbye handled without model; cancelActive aborts in-flight turn; barge-in conflict tested", "platformTested": "macOS", "limitations": "Real audio interruption not tested" },
-    { "id": "CONV-06", "area": "Conversation", "title": "Conversation context preserved across follow-ups; ephemeral history when memory disabled", "status": "Verified", "implementation": "apps/server/src/conversation/service.ts", "tests": ["apps/server/tests/conversation.test.ts"], "evidence": "Model request history and SQLite message assertions pass", "platformTested": "macOS", "limitations": "None" },
-    { "id": "AI-01", "area": "Cloud AI", "title": "Free-only provider registry and filtering (OmniRoute combos, NVIDIA, OpenRouter, Groq, compatible)", "status": "Verified", "implementation": "apps/server/src/providers/registry.ts", "tests": ["apps/server/tests/providers.test.ts"], "evidence": "Mocked discovery tests verify filtering of paid, embedding, speech, image, and partial-free models", "platformTested": "macOS", "limitations": "Mocked network only; live catalogs not fetched here" },
-    { "id": "AI-02", "area": "Cloud AI", "title": "OmniRoute uses edith-free with ultron-free fallback and never modifies existing combos", "status": "Verified", "implementation": "apps/server/src/providers/registry.ts, apps/server/src/providers/router.ts", "tests": ["apps/server/tests/providers.test.ts"], "evidence": "Mocked 503 fallback from edith-free to ultron-free; only those two combo ids accepted", "platformTested": "macOS", "limitations": "edith-free combo does not exist on the local gateway; blocked on gateway API key and user dashboard action" },
-    { "id": "AI-03", "area": "Cloud AI", "title": "Live cloud chat, streaming, function calling and continuation with real credentials", "status": "Blocked", "implementation": "apps/server/src/cli/live-check.ts", "tests": [], "evidence": "bun run acceptance:live prints instructions and exits 2 without opt-in; no real request made", "platformTested": "none", "limitations": "No NVIDIA, OpenRouter, Groq, or OmniRoute credentials were available" },
-    { "id": "AI-04", "area": "Cloud AI", "title": "Routing modes Auto/Fast/Balanced/Reasoning/Tools/Coding/Manual with validation", "status": "Verified", "implementation": "apps/server/src/providers/router.ts", "tests": ["apps/server/tests/providers.test.ts"], "evidence": "classifyTask cases and manual model validation tests pass", "platformTested": "macOS", "limitations": "Live model quality/latency not measured" },
-    { "id": "AI-05", "area": "Cloud AI", "title": "Fallback across free candidates, visible fallback events, all_providers_failed; no paid/local fallback", "status": "Verified", "implementation": "apps/server/src/providers/router.ts", "tests": ["apps/server/tests/providers.test.ts", "apps/server/tests/agent.test.ts"], "evidence": "Fallback attempts, event emission, and all-failed error tests pass (mocked HTTP)", "platformTested": "macOS", "limitations": "Live rate-limit behavior unverified" },
-    { "id": "AI-06", "area": "Cloud AI", "title": "Bounded planner/verifier collaboration for complex requests", "status": "Verified", "implementation": "apps/server/src/agent/runtime.ts, apps/server/src/agent/prompt.ts", "tests": ["apps/server/tests/agent.test.ts"], "evidence": "Three collaboration tests: plan+verify pass, flagged partial note, skipped for simple request", "platformTested": "macOS", "limitations": "Real verifier accuracy not measured" },
-    { "id": "AGT-01", "area": "Agent", "title": "Typed tool registry with schema validation before permission checks or execution", "status": "Verified", "implementation": "apps/server/src/tools/registry.ts, apps/server/src/agent/executor.ts", "tests": ["apps/server/tests/agent.test.ts", "apps/server/tests/api.test.ts"], "evidence": "Invalid arguments test returns failed without execution; tools endpoint lists 26 unique descriptors", "platformTested": "macOS", "limitations": "Platform-specific tool paths other than macOS not run" },
-    { "id": "AGT-02", "area": "Agent", "title": "Risk-based permissions and one-time approvals bound to action fingerprint with expiry and cancellation", "status": "Verified", "implementation": "apps/server/src/security/permissions.ts, apps/server/src/agent/executor.ts", "tests": ["apps/server/tests/security.test.ts", "apps/server/tests/agent.test.ts"], "evidence": "Approve/deny/mismatch/expiry/cancel tests and gated shell execution tests pass", "platformTested": "macOS", "limitations": "None" },
-    { "id": "AGT-03", "area": "Agent", "title": "Verified tool outcomes with timeouts and cancellation", "status": "Verified", "implementation": "apps/server/src/agent/executor.ts", "tests": ["apps/server/tests/agent.test.ts"], "evidence": "system_info flow, failed/blocked outcomes, step limit tests pass", "platformTested": "macOS", "limitations": "File/app/clipboard/screen/web/calendar adapters not individually e2e tested" },
-    { "id": "AGT-04", "area": "Agent", "title": "Tool outputs treated as untrusted data", "status": "Verified", "implementation": "apps/server/src/agent/runtime.ts, apps/server/src/agent/prompt.ts", "tests": ["apps/server/tests/agent.test.ts"], "evidence": "Tool message prefix and system prompt policy assertions pass", "platformTested": "macOS", "limitations": "Model compliance cannot be guaranteed; approvals enforce actions" },
-    { "id": "AGT-05", "area": "Agent", "title": "Hidden tool failures are surfaced in the answer and outcome status", "status": "Verified", "implementation": "apps/server/src/agent/runtime.ts", "tests": ["apps/server/tests/agent.test.ts"], "evidence": "Hidden failure and denial tests append Tool evidence and set failed/blocked status", "platformTested": "macOS", "limitations": "None" },
-    { "id": "AGT-06", "area": "Agent", "title": "Bounded agent loop with maxAgentSteps partial outcome", "status": "Verified", "implementation": "apps/server/src/agent/runtime.ts", "tests": ["apps/server/tests/agent.test.ts"], "evidence": "2-step test returns partial with step_limit_reached", "platformTested": "macOS", "limitations": "None" },
-    { "id": "CC-01", "area": "Computer control", "title": "System information tool", "status": "Verified", "implementation": "apps/server/src/tools/system.ts", "tests": ["apps/server/tests/agent.test.ts"], "evidence": "Tool returns real platform and CPU count inside test", "platformTested": "macOS", "limitations": "None" },
-    { "id": "CC-02", "area": "Computer control", "title": "File tools with PathGuard (home confinement, symlink, sensitive paths)", "status": "Implemented, unverified", "implementation": "apps/server/src/tools/files.ts, apps/server/src/security/paths.ts", "tests": ["apps/server/tests/security.test.ts"], "evidence": "PathGuard unit tests pass (7 guard cases); file tool e2e not automated", "platformTested": "macOS", "limitations": "File tool execution against real files not covered by tests" },
-    { "id": "CC-03", "area": "Computer control", "title": "App launch/activate and browser open", "status": "Implemented, unverified", "implementation": "apps/server/src/tools/apps.ts, apps/server/src/tools/web.ts", "tests": [], "evidence": "Tools registered with descriptors; not executed in tests", "platformTested": "none", "limitations": "Would affect the user's desktop; left as human check" },
-    { "id": "CC-04", "area": "Computer control", "title": "Clipboard read/write", "status": "Implemented, unverified", "implementation": "apps/server/src/tools/clipboard.ts", "tests": [], "evidence": "Tool registered", "platformTested": "none", "limitations": "Not exercised to avoid touching user clipboard" },
-    { "id": "CC-05", "area": "Computer control", "title": "Web search/fetch with SSRF protection", "status": "Implemented, unverified", "implementation": "apps/server/src/tools/web.ts, apps/server/src/security/ssrf.ts", "tests": ["apps/server/tests/api.test.ts"], "evidence": "Base URL validation tests pass; live Brave/Tavily calls not run", "platformTested": "macOS (validation only)", "limitations": "No live search keys; live fetch not exercised" },
-    { "id": "CC-06", "area": "Computer control", "title": "Screen capture opt-in and hidden from model unless enabled", "status": "Verified", "implementation": "apps/server/src/tools/screen.ts, apps/server/src/agent/runtime.ts", "tests": ["apps/server/tests/agent.test.ts"], "evidence": "Tool list excludes screen_capture by default and includes it when screenAwareness is on", "platformTested": "macOS", "limitations": "Real capture not exercised" },
-    { "id": "CC-07", "area": "Computer control", "title": "Shell tool with approval, dangerous-command filter, cwd guard", "status": "Verified", "implementation": "apps/server/src/tools/shell.ts", "tests": ["apps/server/tests/agent.test.ts", "apps/server/tests/security.test.ts"], "evidence": "Approved shell_run executes printf and returns output; denied approval blocks execution", "platformTested": "macOS", "limitations": "Dangerous command blocklist is heuristic and not exhaustively tested" },
-    { "id": "INT-01", "area": "Integrations", "title": "Email query parser with operators, quoted values, exclusions, read state, scouting expansions", "status": "Verified", "implementation": "apps/server/src/integrations/email/query.ts", "tests": ["apps/server/tests/email.test.ts"], "evidence": "6 parser tests pass including quoted subject operator", "platformTested": "macOS", "limitations": "Expansions are curated rules, not semantic embeddings" },
-    { "id": "INT-02", "area": "Integrations", "title": "Multi-account email search, pagination statuses, read, honest failure states", "status": "Verified", "implementation": "apps/server/src/integrations/email/service.ts, fixture.ts", "tests": ["apps/server/tests/email.test.ts", "apps/server/tests/api.test.ts"], "evidence": "Fixture tests: 10 matches for scout, limit->incomplete, unread/read counts, no_results, no_account, unknown message error, disconnect; API email flow", "platformTested": "macOS", "limitations": "Synthetic fixture only; live Gmail/Outlook unverified" },
-    { "id": "INT-03", "area": "Integrations", "title": "OAuth 2.0 Gmail and Outlook connect/disconnect", "status": "Implemented, unverified", "implementation": "apps/server/src/integrations/oauth.ts, gmail.ts, outlook.ts", "tests": ["apps/server/tests/api.test.ts"], "evidence": "Invalid provider 422 and missing OAuth config 503 tested", "platformTested": "macOS (error paths)", "limitations": "Real consent and mailbox API calls not verified" },
-    { "id": "INT-04", "area": "Integrations", "title": "Monitoring rules with validation, run, notifications and duplicate suppression", "status": "Verified", "implementation": "apps/server/src/integrations/scheduler.ts, apps/server/src/api/handler.ts", "tests": ["apps/server/tests/api.test.ts"], "evidence": "Rule create/patch/validation/run/delete tested against fixture mailbox", "platformTested": "macOS", "limitations": "Background interval scheduling over time not observed" },
-    { "id": "INT-05", "area": "Integrations", "title": "Calendar integration", "status": "Implemented, unverified", "implementation": "apps/server/src/integrations/calendar.ts, apps/server/src/tools/integrations.ts", "tests": [], "evidence": "calendar_upcoming tool registered", "platformTested": "none", "limitations": "Live calendar provider not connected" },
-    { "id": "MEM-01", "area": "Memory", "title": "Persistent memory CRUD, retrieval, secret rejection, explicit commands", "status": "Verified", "implementation": "apps/server/src/memory/service.ts, apps/server/src/storage/database.ts", "tests": ["apps/server/tests/security.test.ts", "apps/server/tests/api.test.ts"], "evidence": "Memory service, secret rejection, command handling, and API CRUD tests pass", "platformTested": "macOS", "limitations": "Keyword retrieval, not semantic embeddings" },
-    { "id": "MEM-02", "area": "Memory", "title": "Memory disabled yields ephemeral conversations and refuses saves", "status": "Verified", "implementation": "apps/server/src/conversation/service.ts, apps/server/src/memory/service.ts", "tests": ["apps/server/tests/conversation.test.ts", "apps/server/tests/security.test.ts"], "evidence": "No DB messages stored; in-memory history used; commands refuse", "platformTested": "macOS", "limitations": "Automatic extraction with a live model not verified" },
-    { "id": "MEM-03", "area": "Memory", "title": "Memory export, delete, clear and transcript skip for memory commands", "status": "Verified", "implementation": "apps/server/src/memory/service.ts, apps/server/src/api/handler.ts", "tests": ["apps/server/tests/security.test.ts", "apps/server/tests/api.test.ts", "apps/server/tests/conversation.test.ts"], "evidence": "Export/delete/clear and non-persisted memory commands verified", "platformTested": "macOS", "limitations": "Deletion limits for cloud providers/backups documented in PRIVACY.md" },
-    { "id": "HUD-01", "area": "HUD", "title": "Original emerald HUD with live state orb, transcript, tools, approvals, memory, connections, diagnostics, settings", "status": "Implemented, unverified", "implementation": "apps/hud/src/**", "tests": ["apps/hud/src/lib/format.test.ts", "apps/hud/src/lib/sse.test.ts", "apps/hud/src/lib/voice.test.ts"], "evidence": "HUD typecheck and Vite production build pass; 19 pure-logic tests pass", "platformTested": "macOS (build only)", "limitations": "No browser/WebView click-through or visual review performed" },
-    { "id": "HUD-02", "area": "HUD", "title": "Themes, reduced motion, compact mode", "status": "Implemented, unverified", "implementation": "packages/contracts/src/settings.ts, apps/hud/src", "tests": ["apps/server/tests/api.test.ts"], "evidence": "Settings persist and validate (ocean theme tested); UI rendering not reviewed", "platformTested": "macOS (backend only)", "limitations": "Visual behavior pending human review" },
-    { "id": "SEC-01", "area": "Security", "title": "Local API authentication, pairing cookie rules, rate limiting, CORS, Host validation", "status": "Verified", "implementation": "apps/server/src/security/auth.ts, apps/server/src/api/handler.ts", "tests": ["apps/server/tests/security.test.ts", "apps/server/tests/api.test.ts"], "evidence": "401/403 tests, pairing one-time cookie attributes and 12h expiry, 10-attempt rate limit, Origin/client header enforcement, DNS rebinding Host check", "platformTested": "macOS", "limitations": "None" },
-    { "id": "SEC-02", "area": "Security", "title": "Secret allowlist, OS credential store, no readback, base URL validation/SSRF", "status": "Verified", "implementation": "apps/server/src/security/secrets.ts, apps/server/src/security/ssrf.ts, apps/server/src/api/handler.ts", "tests": ["apps/server/tests/api.test.ts"], "evidence": "Allowed-name and URL validation tests pass; keys never returned", "platformTested": "macOS (in-memory store)", "limitations": "Real Keychain/Credential Manager access not verified in a launched app" },
-    { "id": "SEC-03", "area": "Security", "title": "Prompt-injection defense: untrusted tool prefix, email/screen tool gating", "status": "Verified", "implementation": "apps/server/src/agent/runtime.ts, apps/server/src/agent/prompt.ts", "tests": ["apps/server/tests/agent.test.ts"], "evidence": "Prefix and gating assertions pass", "platformTested": "macOS", "limitations": "Model compliance is not guaranteed; action approval is the hard boundary" },
-    { "id": "SEC-04", "area": "Security", "title": "Redacted logs, no telemetry, repository secret scan", "status": "Verified", "implementation": "apps/server/src/core/redact.ts, apps/server/src/core/logger.ts, scripts/verify.ts", "tests": ["scripts/verify.ts secret scan"], "evidence": "Secret scan completes with no findings for real key patterns; no telemetry code exists", "platformTested": "macOS", "limitations": "No exhaustive unit tests for redaction patterns" },
-    { "id": "PLT-01", "area": "Platform", "title": "macOS standalone app and DMG build", "status": "Verified", "implementation": "apps/desktop/**", "tests": ["bun run desktop:build"], "evidence": "OpenEdith.app 94.34 MiB and OpenEdith_0.1.0_aarch64.dmg 43.09 MB built; hdiutil verify passed", "platformTested": "macOS 26.6.2 arm64", "limitations": "Ad-hoc signed, not notarized; GUI launch/pairing/tray interactions pending human review" },
-    { "id": "PLT-02", "area": "Platform", "title": "Windows build, installer and runtime tests", "status": "Blocked", "implementation": "apps/desktop/src-tauri/tauri.windows.conf.json, .github/workflows/ci.yml", "tests": [], "evidence": "None executed on Windows", "platformTested": "none", "limitations": "No Windows machine or runner available; CI job defined but not run" },
-    { "id": "PLT-03", "area": "Platform", "title": "Coexistence with OpenUltron: separate identity, data directory, ports", "status": "Verified", "implementation": "apps/desktop/src-tauri/tauri.conf.json, apps/server/src/config.ts", "tests": ["config review"], "evidence": "com.openedith.desktop, ~/Library/Application Support/OpenEdith, port 21420; no OpenUltron files modified", "platformTested": "macOS", "limitations": "Runtime coexistence check with both apps open pending human review" },
-    { "id": "FND-01", "area": "Foundation", "title": "Private GitHub repository OpenEdith with commits and push", "status": "Verified", "implementation": "Git repository, remote origin https://github.com/Bart3dPrints/OpenEdith.git", "tests": [], "evidence": "gh repo view: isPrivate=true, visibility=PRIVATE, default branch main; implementation commit fc4ba55 pushed; VERIFICATION_REPORT.md records details", "platformTested": "macOS", "limitations": "Repository must remain private; GitHub Actions runs not yet observed" },
-    { "id": "FND-04", "area": "Foundation", "title": "CI workflows for typecheck, tests, build, secret scan, dependency review, macOS/Windows artifacts", "status": "Implemented, unverified", "implementation": ".github/workflows/ci.yml, .github/workflows/dependency-review.yml", "tests": [], "evidence": "Workflow files present; not executed on GitHub runners", "platformTested": "none", "limitations": "Windows job and GitHub action behavior unverified" },
-    { "id": "FND-05", "area": "Foundation", "title": "Verification pipeline (typecheck, tests, build, secret scan, HUD audio check, artifacts)", "status": "Verified", "implementation": "scripts/verify.ts", "tests": ["bun run verify"], "evidence": "See VERIFICATION_REPORT.md for final pipeline run and exit code", "platformTested": "macOS", "limitations": "Desktop app presence is reported as a note, not a hard failure" }
+    {
+      "id": "AUD-01",
+      "area": "Audio",
+      "title": "Hard code-level audio output guard; playback always blocked in dev/test",
+      "status": "Verified",
+      "implementation": "apps/server/src/voice/guard.ts, apps/desktop/src-tauri/src/main.rs",
+      "tests": [
+        "apps/server/tests/voice-guard.test.ts",
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "AudioOutputGuard tests pass; /api/audio/guard/check returns allowed:false; desktop forces EDITH_DEV_MODE=1",
+      "platformTested": "macOS",
+      "limitations": "No audible playback exists in this build; audible acceptance testing is pending explicit user approval"
+    },
+    {
+      "id": "AUD-02",
+      "area": "Audio",
+      "title": "Silent HUD: no audio playback APIs in HUD source or build",
+      "status": "Verified",
+      "implementation": "apps/hud/src, scripts/verify.ts",
+      "tests": [
+        "scripts/verify.ts HUD audio static check"
+      ],
+      "evidence": "Static check over HUD source and dist reports 0 playback API matches",
+      "platformTested": "macOS",
+      "limitations": "AudioContext is used only for microphone level analysis; static check does not prove runtime silence in every future change"
+    },
+    {
+      "id": "AUD-03",
+      "area": "Audio",
+      "title": "Noise analysis: RMS, adaptive floor, speech thresholds, condition classification",
+      "status": "Verified",
+      "implementation": "apps/server/src/voice/noise.ts",
+      "tests": [
+        "apps/server/tests/noise.test.ts"
+      ],
+      "evidence": "5 unit tests pass",
+      "platformTested": "macOS",
+      "limitations": "Heuristic classification from signal levels; not a trained acoustic model"
+    },
+    {
+      "id": "AUD-04",
+      "area": "Voice",
+      "title": "Wake phrase matching on cloud transcripts with custom phrases, sensitivity, typo tolerance, bounded history",
+      "status": "Verified",
+      "implementation": "apps/server/src/voice/wake.ts",
+      "tests": [
+        "apps/server/tests/wake.test.ts"
+      ],
+      "evidence": "12 unit tests pass",
+      "platformTested": "macOS",
+      "limitations": "Runs on cloud STT transcripts, not on-device audio; live microphone not tested"
+    },
+    {
+      "id": "AUD-05",
+      "area": "Voice",
+      "title": "Cloud STT adapters (Groq, Deepgram, NVIDIA, compatible) with audio validation and error taxonomy",
+      "status": "Verified",
+      "implementation": "apps/server/src/voice/stt.ts",
+      "tests": [
+        "apps/server/tests/providers.test.ts"
+      ],
+      "evidence": "Mocked HTTP tests verify endpoints, auth headers, form/raw payloads, invalid base64 rejection, 429/401 mapping",
+      "platformTested": "macOS",
+      "limitations": "Live provider calls not run; mocked network only"
+    },
+    {
+      "id": "AUD-06",
+      "area": "Voice",
+      "title": "Cloud TTS synthesis with voice, speed, pitch, pronunciation map and silent file output",
+      "status": "Verified",
+      "implementation": "apps/server/src/voice/tts.ts",
+      "tests": [
+        "apps/server/tests/voice-guard.test.ts"
+      ],
+      "evidence": "Mocked HTTP tests verify MP3 and WAV requests, pitch shift, pronunciation replacement, error codes, playbackAllowed:false",
+      "platformTested": "macOS",
+      "limitations": "Live TTS endpoint not tested; pitch requires 16-bit PCM WAV"
+    },
+    {
+      "id": "AUD-07",
+      "area": "Voice",
+      "title": "Speaker recognition (anyone / enrolled-only / guest mode / deletion)",
+      "status": "Blocked",
+      "implementation": "apps/server/src/conversation/service.ts, apps/server/src/api/handler.ts",
+      "tests": [
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "POST voice profile returns 501 speaker_enrollment_unavailable; enrolled-only wake returns 409 unless guest mode",
+      "platformTested": "macOS",
+      "limitations": "No free cloud speaker-embedding provider is implemented; local speaker AI models are not permitted without user authorization"
+    },
+    {
+      "id": "AUD-08",
+      "area": "Voice",
+      "title": "HUD microphone capture with level/VAD, device selection, wake history",
+      "status": "Implemented, unverified",
+      "implementation": "apps/hud/src/lib/voice.ts, apps/hud/src/hooks/useVoice.ts, apps/hud/src/components/VoicePanel.tsx, apps/hud/src/components/voiceUi.ts",
+      "tests": [
+        "apps/hud/src/lib/voice.test.ts"
+      ],
+      "evidence": "25 HUD voice tests pass; AudioWorklet+fallback capture, pre-roll, VAD, WAV, watchdog, recovery and classified errors implemented",
+      "platformTested": "macOS (build only)",
+      "limitations": "Real microphone in installed WKWebView not exercised; requires mic permission and human speaker"
+    },
+    {
+      "id": "CONV-01",
+      "area": "Conversation",
+      "title": "Finite-state conversation machine with distinct states",
+      "status": "Verified",
+      "implementation": "apps/server/src/conversation/machine.ts",
+      "tests": [
+        "apps/server/tests/conversation.test.ts"
+      ],
+      "evidence": "State transition tests pass with FakeClock",
+      "platformTested": "macOS",
+      "limitations": "HUD orb visual rendering not reviewed in a browser"
+    },
+    {
+      "id": "CONV-02",
+      "area": "Conversation",
+      "title": "Follow-up listening default 30 s, range 5-300 s, starts after reply completion, resets, and speech before expiry wins",
+      "status": "Verified",
+      "implementation": "apps/server/src/conversation/machine.ts, apps/server/src/conversation/service.ts",
+      "tests": [
+        "apps/server/tests/conversation.test.ts"
+      ],
+      "evidence": "FakeClock tests verify 29999/30000/30001 ms boundaries, reset, and timer cancellation on speech start",
+      "platformTested": "macOS",
+      "limitations": "Real audio timing depends on cloud STT latency"
+    },
+    {
+      "id": "CONV-03",
+      "area": "Conversation",
+      "title": "End-of-speech pause separate from follow-up duration",
+      "status": "Verified",
+      "implementation": "packages/contracts/src/settings.ts, apps/server/src/conversation/machine.ts",
+      "tests": [
+        "apps/server/tests/conversation.test.ts"
+      ],
+      "evidence": "Changing endOfSpeechMs does not change the follow-up deadline; 300-5000 ms validation",
+      "platformTested": "macOS",
+      "limitations": "HUD slider not browser-tested"
+    },
+    {
+      "id": "CONV-04",
+      "area": "Conversation",
+      "title": "Unlimited conversation mode until explicitly stopped",
+      "status": "Verified",
+      "implementation": "apps/server/src/conversation/machine.ts",
+      "tests": [
+        "apps/server/tests/conversation.test.ts"
+      ],
+      "evidence": "No deadline or timer; stays followup_listening after 24 h clock advance",
+      "platformTested": "macOS",
+      "limitations": "None"
+    },
+    {
+      "id": "CONV-05",
+      "area": "Conversation",
+      "title": "Barge-in, cancellation, and local stop commands",
+      "status": "Verified",
+      "implementation": "apps/server/src/conversation/service.ts",
+      "tests": [
+        "apps/server/tests/conversation.test.ts"
+      ],
+      "evidence": "Local commands stop listening/cancel/goodbye handled without model; cancelActive aborts in-flight turn; barge-in conflict tested",
+      "platformTested": "macOS",
+      "limitations": "Real audio interruption not tested"
+    },
+    {
+      "id": "CONV-06",
+      "area": "Conversation",
+      "title": "Conversation context preserved across follow-ups; ephemeral history when memory disabled",
+      "status": "Verified",
+      "implementation": "apps/server/src/conversation/service.ts",
+      "tests": [
+        "apps/server/tests/conversation.test.ts"
+      ],
+      "evidence": "Model request history and SQLite message assertions pass",
+      "platformTested": "macOS",
+      "limitations": "None"
+    },
+    {
+      "id": "AI-01",
+      "area": "Cloud AI",
+      "title": "Free-only provider registry and filtering (OmniRoute combos, NVIDIA, OpenRouter, Groq, compatible)",
+      "status": "Verified",
+      "implementation": "apps/server/src/providers/registry.ts",
+      "tests": [
+        "apps/server/tests/providers.test.ts"
+      ],
+      "evidence": "Mocked discovery tests verify filtering of paid, embedding, speech, image, and partial-free models",
+      "platformTested": "macOS",
+      "limitations": "Mocked network only; live catalogs not fetched here"
+    },
+    {
+      "id": "AI-02",
+      "area": "Cloud AI",
+      "title": "OmniRoute uses edith-free with ultron-free fallback and never modifies existing combos",
+      "status": "Verified",
+      "implementation": "apps/server/src/providers/registry.ts, apps/server/src/providers/router.ts",
+      "tests": [
+        "apps/server/tests/providers.test.ts"
+      ],
+      "evidence": "Mocked fallback tests pass; LIVE: existing ultron-free combo answered chat, streaming, reasoning, tool call and multistep checks via OmniRoute. edith-free accepted when discovered, not created.",
+      "platformTested": "macOS",
+      "limitations": "edith-free combo does not exist on local gateway; gateway /v1/models needs a client key, chat works on loopback"
+    },
+    {
+      "id": "AI-03",
+      "area": "Cloud AI",
+      "title": "Live cloud chat, streaming, function calling and continuation with real credentials",
+      "status": "Verified",
+      "implementation": "apps/server/src/cli/live-check.ts",
+      "tests": [
+        "apps/server/tests/providers.test.ts",
+        "apps/server/tests/agent.test.ts",
+        "apps/server/src/cli/live-check.ts"
+      ],
+      "evidence": "EDITH_LIVE_CHECK=1 bun run acceptance:live exit 0: 6 PASS (chat 104-1018ms, streaming, instruction BANANA, reasoning 240, system_info round trip, system_info+file_list multistep), 0 FAIL, 1 UNVERIFIED (live fallback), 1 SKIPPED (TTS not configured); HUD live chat executed system_info.",
+      "platformTested": "macOS (live via local OmniRoute ultron-free)",
+      "limitations": "Live verified only through OmniRoute ultron-free; direct NVIDIA/OpenRouter/Groq keys and live fallback unverified; cloud STT/TTS not configured"
+    },
+    {
+      "id": "AI-04",
+      "area": "Cloud AI",
+      "title": "Routing modes Auto/Fast/Balanced/Reasoning/Tools/Coding/Manual with validation",
+      "status": "Verified",
+      "implementation": "apps/server/src/providers/router.ts",
+      "tests": [
+        "apps/server/tests/providers.test.ts"
+      ],
+      "evidence": "classifyTask cases and manual model validation tests pass",
+      "platformTested": "macOS",
+      "limitations": "Live model quality/latency not measured"
+    },
+    {
+      "id": "AI-05",
+      "area": "Cloud AI",
+      "title": "Fallback across free candidates, visible fallback events, all_providers_failed; no paid/local fallback",
+      "status": "Verified",
+      "implementation": "apps/server/src/providers/router.ts",
+      "tests": [
+        "apps/server/tests/providers.test.ts",
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "Fallback attempts, event emission, and all-failed error tests pass (mocked HTTP)",
+      "platformTested": "macOS",
+      "limitations": "Live rate-limit behavior unverified"
+    },
+    {
+      "id": "AI-06",
+      "area": "Cloud AI",
+      "title": "Bounded planner/verifier collaboration for complex requests",
+      "status": "Verified",
+      "implementation": "apps/server/src/agent/runtime.ts, apps/server/src/agent/prompt.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "Three collaboration tests: plan+verify pass, flagged partial note, skipped for simple request",
+      "platformTested": "macOS",
+      "limitations": "Real verifier accuracy not measured"
+    },
+    {
+      "id": "AGT-01",
+      "area": "Agent",
+      "title": "Typed tool registry with schema validation before permission checks or execution",
+      "status": "Verified",
+      "implementation": "apps/server/src/tools/registry.ts, apps/server/src/agent/executor.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts",
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "Invalid-arguments test passes; tools endpoint lists 38 unique descriptors",
+      "platformTested": "macOS",
+      "limitations": "OS-specific desktop actions require permissions and human checks"
+    },
+    {
+      "id": "AGT-02",
+      "area": "Agent",
+      "title": "Risk-based permissions and one-time approvals bound to action fingerprint with expiry and cancellation",
+      "status": "Verified",
+      "implementation": "apps/server/src/security/permissions.ts, apps/server/src/agent/executor.ts",
+      "tests": [
+        "apps/server/tests/security.test.ts",
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "Approve/deny/mismatch/expiry/cancel tests and gated shell execution tests pass",
+      "platformTested": "macOS",
+      "limitations": "None"
+    },
+    {
+      "id": "AGT-03",
+      "area": "Agent",
+      "title": "Verified tool outcomes with timeouts and cancellation",
+      "status": "Verified",
+      "implementation": "apps/server/src/agent/executor.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "system_info flow, approved shell_run, denial, invalid args, step limit tests pass; live system_info + file_list executed via real model",
+      "platformTested": "macOS",
+      "limitations": "File/app/clipboard/screen/web/calendar adapters not individually e2e tested"
+    },
+    {
+      "id": "AGT-04",
+      "area": "Agent",
+      "title": "Tool outputs treated as untrusted data",
+      "status": "Verified",
+      "implementation": "apps/server/src/agent/runtime.ts, apps/server/src/agent/prompt.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "Tool message prefix and system prompt policy assertions pass",
+      "platformTested": "macOS",
+      "limitations": "Model compliance cannot be guaranteed; approvals enforce actions"
+    },
+    {
+      "id": "AGT-05",
+      "area": "Agent",
+      "title": "Hidden tool failures are surfaced in the answer and outcome status",
+      "status": "Verified",
+      "implementation": "apps/server/src/agent/runtime.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "Hidden failure and denial tests append Tool evidence and set failed/blocked status",
+      "platformTested": "macOS",
+      "limitations": "None"
+    },
+    {
+      "id": "AGT-06",
+      "area": "Agent",
+      "title": "Bounded agent loop with maxAgentSteps partial outcome",
+      "status": "Verified",
+      "implementation": "apps/server/src/agent/runtime.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "2-step test returns partial with step_limit_reached",
+      "platformTested": "macOS",
+      "limitations": "None"
+    },
+    {
+      "id": "CC-01",
+      "area": "Computer control",
+      "title": "System information tool",
+      "status": "Verified",
+      "implementation": "apps/server/src/tools/system.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "Tool returns real platform and CPU count inside test",
+      "platformTested": "macOS",
+      "limitations": "None"
+    },
+    {
+      "id": "CC-02",
+      "area": "Computer control",
+      "title": "File tools with PathGuard (home confinement, symlink, sensitive paths)",
+      "status": "Verified",
+      "implementation": "apps/server/src/tools/files.ts, apps/server/src/security/paths.ts",
+      "tests": [
+        "apps/server/tests/tools.test.ts",
+        "apps/server/tests/security.test.ts",
+        "apps/server/tests/api-phase2.test.ts"
+      ],
+      "evidence": "tools.test.ts exercises create/write/read/search/list/move/organize/delete in temporary folder inside home; live file_list executed; PathGuard tests pass",
+      "platformTested": "macOS",
+      "limitations": "Paths outside home (including /tmp) are blocked by design"
+    },
+    {
+      "id": "CC-03",
+      "area": "Computer control",
+      "title": "App launch/activate and browser open",
+      "status": "Implemented, unverified",
+      "implementation": "apps/server/src/tools/apps.ts, apps/server/src/tools/web.ts",
+      "tests": [],
+      "evidence": "Tools registered with descriptors; not executed in tests",
+      "platformTested": "none",
+      "limitations": "Would affect the user's desktop; left as human check"
+    },
+    {
+      "id": "CC-04",
+      "area": "Computer control",
+      "title": "Clipboard read/write",
+      "status": "Implemented, unverified",
+      "implementation": "apps/server/src/tools/clipboard.ts",
+      "tests": [],
+      "evidence": "Tool registered",
+      "platformTested": "none",
+      "limitations": "Not exercised to avoid touching user clipboard"
+    },
+    {
+      "id": "CC-05",
+      "area": "Computer control",
+      "title": "Web search/fetch with SSRF protection",
+      "status": "Verified (keyless live search)",
+      "implementation": "apps/server/src/tools/web.ts, apps/server/src/security/ssrf.ts",
+      "tests": [
+        "apps/server/tests/tools.test.ts"
+      ],
+      "evidence": "Live keyless web_search returned 5 results during build; SSRF URL validation tests pass; results prefixed as untrusted",
+      "platformTested": "macOS (validation only)",
+      "limitations": "Paid search keys not tested; multi-source research quality not evaluated deeply"
+    },
+    {
+      "id": "CC-06",
+      "area": "Computer control",
+      "title": "Screen capture opt-in and hidden from model unless enabled",
+      "status": "Verified",
+      "implementation": "apps/server/src/tools/screen.ts, apps/server/src/agent/runtime.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "Tool list excludes screen_capture by default and includes it when screenAwareness is on",
+      "platformTested": "macOS",
+      "limitations": "Real capture not exercised"
+    },
+    {
+      "id": "CC-07",
+      "area": "Computer control",
+      "title": "Shell tool with approval, dangerous-command filter, cwd guard",
+      "status": "Verified",
+      "implementation": "apps/server/src/tools/shell.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts",
+        "apps/server/tests/security.test.ts"
+      ],
+      "evidence": "Approved shell_run executes printf and returns output; denied approval blocks execution",
+      "platformTested": "macOS",
+      "limitations": "Dangerous command blocklist is heuristic and not exhaustively tested"
+    },
+    {
+      "id": "INT-01",
+      "area": "Integrations",
+      "title": "Email query parser with operators, quoted values, exclusions, read state, scouting expansions",
+      "status": "Verified",
+      "implementation": "apps/server/src/integrations/email/query.ts",
+      "tests": [
+        "apps/server/tests/email.test.ts"
+      ],
+      "evidence": "6 parser tests pass including quoted subject operator",
+      "platformTested": "macOS",
+      "limitations": "Expansions are curated rules, not semantic embeddings"
+    },
+    {
+      "id": "INT-02",
+      "area": "Integrations",
+      "title": "Multi-account email search, pagination statuses, read, honest failure states",
+      "status": "Verified",
+      "implementation": "apps/server/src/integrations/email/service.ts, fixture.ts",
+      "tests": [
+        "apps/server/tests/email.test.ts",
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "Fixture tests and API tests pass: scope pagination, folders/labels, thread summaries, attachment metadata, drafts, approved send, diagnostics; no raw send route (404).",
+      "platformTested": "macOS",
+      "limitations": "Synthetic fixture only; live Gmail/Outlook unverified"
+    },
+    {
+      "id": "INT-03",
+      "area": "Integrations",
+      "title": "OAuth 2.0 Gmail and Outlook connect/disconnect",
+      "status": "Implemented, unverified",
+      "implementation": "apps/server/src/integrations/oauth.ts, gmail.ts, outlook.ts",
+      "tests": [
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "Invalid provider 422 and missing config 503 tested; OAuth result page escaping verified; Gmail compose and Outlook Mail.ReadWrite/Mail.Send scopes added",
+      "platformTested": "macOS (error paths)",
+      "limitations": "Real consent and live mailbox not verified"
+    },
+    {
+      "id": "INT-04",
+      "area": "Integrations",
+      "title": "Monitoring rules with validation, run, notifications and duplicate suppression",
+      "status": "Verified",
+      "implementation": "apps/server/src/integrations/scheduler.ts, apps/server/src/api/handler.ts",
+      "tests": [
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "Rule create/patch/validation/run/delete tested against fixture mailbox",
+      "platformTested": "macOS",
+      "limitations": "Background interval scheduling over time not observed"
+    },
+    {
+      "id": "INT-05",
+      "area": "Integrations",
+      "title": "Calendar integration",
+      "status": "Implemented, unverified",
+      "implementation": "apps/server/src/integrations/calendar.ts, apps/server/src/tools/integrations.ts",
+      "tests": [
+        "apps/server/tests/api-phase2.test.ts"
+      ],
+      "evidence": "GET /api/calendar/upcoming returns missing-account state without prompting OS; macOS Calendar AppleScript fallback + parser implemented",
+      "platformTested": "none",
+      "limitations": "Live calendar read not exercised"
+    },
+    {
+      "id": "MEM-01",
+      "area": "Memory",
+      "title": "Persistent memory CRUD, retrieval, secret rejection, explicit commands",
+      "status": "Verified",
+      "implementation": "apps/server/src/memory/service.ts, apps/server/src/storage/database.ts",
+      "tests": [
+        "apps/server/tests/security.test.ts",
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "Memory service, secret rejection, command handling, and API CRUD tests pass",
+      "platformTested": "macOS",
+      "limitations": "Keyword retrieval, not semantic embeddings"
+    },
+    {
+      "id": "MEM-02",
+      "area": "Memory",
+      "title": "Memory disabled yields ephemeral conversations and refuses saves",
+      "status": "Verified",
+      "implementation": "apps/server/src/conversation/service.ts, apps/server/src/memory/service.ts",
+      "tests": [
+        "apps/server/tests/conversation.test.ts",
+        "apps/server/tests/security.test.ts"
+      ],
+      "evidence": "No DB messages stored; in-memory history used; commands refuse",
+      "platformTested": "macOS",
+      "limitations": "Automatic extraction with a live model not verified"
+    },
+    {
+      "id": "MEM-03",
+      "area": "Memory",
+      "title": "Memory export, delete, clear and transcript skip for memory commands",
+      "status": "Verified",
+      "implementation": "apps/server/src/memory/service.ts, apps/server/src/api/handler.ts",
+      "tests": [
+        "apps/server/tests/security.test.ts",
+        "apps/server/tests/api.test.ts",
+        "apps/server/tests/conversation.test.ts"
+      ],
+      "evidence": "Export/delete/clear and non-persisted memory commands verified",
+      "platformTested": "macOS",
+      "limitations": "Deletion limits for cloud providers/backups documented in PRIVACY.md"
+    },
+    {
+      "id": "HUD-01",
+      "area": "HUD",
+      "title": "Original emerald HUD with live state orb, transcript, tools, approvals, memory, connections, diagnostics, settings",
+      "status": "Verified (browser QA)",
+      "implementation": "apps/hud/src/**",
+      "tests": [
+        "apps/hud/src/lib/format.test.ts",
+        "apps/hud/src/lib/sse.test.ts",
+        "apps/hud/src/lib/voice.test.ts",
+        "apps/hud/src/lib/orbEngine.test.ts",
+        "bun run typecheck",
+        "Playwright QA"
+      ],
+      "evidence": "42 HUD tests pass; Playwright QA at 1440/1024/820; live completion test and live chat tool turn verified in HUD; screenshots in docs/screenshots/",
+      "platformTested": "macOS (Chromium via Playwright + HUD build)",
+      "limitations": "Human review of installed WKWebView pending; not all controls clicked"
+    },
+    {
+      "id": "HUD-02",
+      "area": "HUD",
+      "title": "Themes, reduced motion, compact mode",
+      "status": "Implemented, unverified",
+      "implementation": "packages/contracts/src/settings.ts, apps/hud/src",
+      "tests": [
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "Settings persistence and spot-check via HUD (Guest mode observed by backend); reduced motion/compact CSS present; browser screenshots reviewed",
+      "platformTested": "macOS (backend only)",
+      "limitations": "Theme switching and compact mode not fully clicked through in QA"
+    },
+    {
+      "id": "SEC-01",
+      "area": "Security",
+      "title": "Local API authentication, pairing cookie rules, rate limiting, CORS, Host validation",
+      "status": "Verified",
+      "implementation": "apps/server/src/security/auth.ts, apps/server/src/api/handler.ts",
+      "tests": [
+        "apps/server/tests/security.test.ts",
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "401/403 tests, pairing one-time cookie attributes and 12h expiry, 10-attempt rate limit, Origin/client header enforcement, DNS rebinding Host check",
+      "platformTested": "macOS",
+      "limitations": "None"
+    },
+    {
+      "id": "SEC-02",
+      "area": "Security",
+      "title": "Secret allowlist, OS credential store, no readback, base URL validation/SSRF",
+      "status": "Verified",
+      "implementation": "apps/server/src/security/secrets.ts, apps/server/src/security/ssrf.ts, apps/server/src/api/handler.ts",
+      "tests": [
+        "apps/server/tests/api.test.ts"
+      ],
+      "evidence": "Allowed-name and URL validation tests pass; keys never returned",
+      "platformTested": "macOS (in-memory store)",
+      "limitations": "Real Keychain value read/write exercised indirectly through installed app status; Keychain value passed via argv residual risk documented"
+    },
+    {
+      "id": "SEC-03",
+      "area": "Security",
+      "title": "Prompt-injection defense: untrusted tool prefix, email/screen tool gating",
+      "status": "Verified",
+      "implementation": "apps/server/src/agent/runtime.ts, apps/server/src/agent/prompt.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "Prefix and gating assertions pass",
+      "platformTested": "macOS",
+      "limitations": "Model compliance is not guaranteed; action approval is the hard boundary"
+    },
+    {
+      "id": "SEC-04",
+      "area": "Security",
+      "title": "Redacted logs, no telemetry, repository secret scan",
+      "status": "Verified",
+      "implementation": "apps/server/src/core/redact.ts, apps/server/src/core/logger.ts, scripts/verify.ts",
+      "tests": [
+        "scripts/verify.ts secret scan"
+      ],
+      "evidence": "verify secret scan 161 text files clean; bun audit 0 vulnerabilities in 144 packages; source files scanned strictly",
+      "platformTested": "macOS",
+      "limitations": "Personal email in git history author metadata; safeFetch DNS rebinding gap; cargo audit unavailable"
+    },
+    {
+      "id": "PLT-01",
+      "area": "Platform",
+      "title": "macOS standalone app and DMG build",
+      "status": "Verified",
+      "implementation": "apps/desktop/**",
+      "tests": [
+        "bun run desktop:build"
+      ],
+      "evidence": "Final build: OpenEdith.app 94.47 MiB, OpenEdith_0.2.0_aarch64.dmg 43.16 MB (verified); installed at ~/Applications/OpenEdith.app; hidden launch health 0.2.0, audio guard blocked, standby, data preserved, processes stopped",
+      "platformTested": "macOS 26.6.2 arm64",
+      "limitations": "Ad-hoc signed, not notarized; tray/autostart clicks and WKWebView pairing are human checks"
+    },
+    {
+      "id": "PLT-02",
+      "area": "Platform",
+      "title": "Windows build, installer and runtime tests",
+      "status": "Blocked",
+      "implementation": "apps/desktop/src-tauri/tauri.windows.conf.json, .github/workflows/ci.yml",
+      "tests": [],
+      "evidence": "None executed on Windows",
+      "platformTested": "none",
+      "limitations": "No Windows machine or runner available; CI job defined but not run"
+    },
+    {
+      "id": "PLT-03",
+      "area": "Platform",
+      "title": "Coexistence with OpenUltron: separate identity, data directory, ports",
+      "status": "Verified",
+      "implementation": "apps/desktop/src-tauri/tauri.conf.json, apps/server/src/config.ts",
+      "tests": [
+        "config review"
+      ],
+      "evidence": "com.openedith.desktop, ~/Library/Application Support/OpenEdith, port 21420; Local OpenUltron install and ultron-free combo untouched",
+      "platformTested": "macOS",
+      "limitations": "Runtime coexistence check with both apps open pending human review"
+    },
+    {
+      "id": "FND-01",
+      "area": "Foundation",
+      "title": "Public GitHub repository OpenEdith with commits and push",
+      "status": "Verified",
+      "implementation": "Git repository, remote origin https://github.com/Bart3dPrints/OpenEdith.git",
+      "tests": [],
+      "evidence": "Repository public (isPrivate=false, visibility=PUBLIC); Phase 2 committed on phase2/overhaul and pushed; main advanced. See VERIFICATION_REPORT.md.",
+      "platformTested": "macOS",
+      "limitations": "Personal email in two 0.1.0 commit author fields remains (history rewrite not approved); GitHub security alerts disabled; Actions not run"
+    },
+    {
+      "id": "FND-04",
+      "area": "Foundation",
+      "title": "CI workflows for typecheck, tests, build, secret scan, dependency review, macOS/Windows artifacts",
+      "status": "Implemented, unverified",
+      "implementation": ".github/workflows/ci.yml, .github/workflows/dependency-review.yml",
+      "tests": [],
+      "evidence": "Workflow files present; not executed on GitHub runners",
+      "platformTested": "none",
+      "limitations": "Windows job and GitHub action behavior unverified; workflows use tags, not commit SHAs"
+    },
+    {
+      "id": "FND-05",
+      "area": "Foundation",
+      "title": "Verification pipeline (typecheck, tests, build, secret scan, HUD audio check, artifacts)",
+      "status": "Verified",
+      "implementation": "scripts/verify.ts",
+      "tests": [
+        "bun run verify"
+      ],
+      "evidence": "See VERIFICATION_REPORT.md for final pipeline run and exit code",
+      "platformTested": "macOS",
+      "limitations": "Desktop app presence is reported as a note, not a hard failure"
+    },
+    {
+      "id": "FND-06",
+      "area": "Foundation",
+      "title": "Credential-gated live acceptance CLI",
+      "status": "Verified",
+      "implementation": "apps/server/src/cli/live-check.ts",
+      "tests": [
+        "EDITH_LIVE_CHECK=1 bun run acceptance:live"
+      ],
+      "evidence": "Gate exits 2 without opt-in; live run against OmniRoute exit 0 with 6 PASS, 0 FAIL, 1 UNVERIFIED, 1 SKIPPED",
+      "platformTested": "macOS",
+      "limitations": "Direct provider keys and speech providers not configured"
+    },
+    {
+      "id": "P2-HUD-01",
+      "area": "HUD",
+      "title": "OpenUltron-inspired emerald three-column HUD with reactive Canvas2D particle orb and real mic modulation",
+      "status": "Verified (browser QA)",
+      "implementation": "apps/hud/src/App.tsx, styles.css, components/NeuralOrb.tsx, lib/orbEngine.ts",
+      "tests": [
+        "apps/hud/src/lib/orbEngine.test.ts",
+        "Playwright QA"
+      ],
+      "evidence": "Canvas2D orb state engine with throttling and reduced motion; screenshots reviewed at 1440/1024/820; 6 orb tests",
+      "platformTested": "macOS (Chromium)",
+      "limitations": "Human review of installed WKWebView pending"
+    },
+    {
+      "id": "P2-HUD-02",
+      "area": "HUD",
+      "title": "Capabilities & first-time setup dashboard with real statuses, actions and live completion test",
+      "status": "Verified (browser + API)",
+      "implementation": "apps/server/src/capabilities.ts, apps/hud/src/components/CapabilitiesView.tsx",
+      "tests": [
+        "apps/server/tests/capabilities.test.ts",
+        "apps/server/tests/api-phase2.test.ts",
+        "Playwright QA"
+      ],
+      "evidence": "19 capability rows from installed backend; HUD live test succeeded omniroute:ultron-free 884ms OPENEDITH_OK",
+      "platformTested": "macOS",
+      "limitations": "Speech/OAuth rows depend on future credentials"
+    },
+    {
+      "id": "P2-CONN-01",
+      "area": "HUD",
+      "title": "Per-provider real connection test and honest voice catalog",
+      "status": "Verified",
+      "implementation": "apps/server/src/providers/connection-test.ts, apps/hud/src/components/ConnectionsView.tsx, apps/server/src/voice/tts.ts",
+      "tests": [
+        "apps/server/tests/providers.test.ts",
+        "apps/server/tests/api-phase2.test.ts"
+      ],
+      "evidence": "verified only on OPENEDITH_OK marker; reasoning-aware token budget 320; voice catalog lists only provider-supported voices",
+      "platformTested": "macOS",
+      "limitations": "Direct provider keys not configured"
+    },
+    {
+      "id": "P2-VOICE-01",
+      "area": "Voice",
+      "title": "Continuous PCM capture with AudioWorklet + fallback, zero-gain sink, pre-roll, WAV encoding, adaptive VAD",
+      "status": "Implemented, unverified",
+      "implementation": "apps/hud/src/lib/voice.ts, hooks/useVoice.ts",
+      "tests": [
+        "apps/hud/src/lib/voice.test.ts"
+      ],
+      "evidence": "25 HUD tests pass; no playback APIs (static check 29 files clean)",
+      "platformTested": "macOS (build/tests only)",
+      "limitations": "Real microphone/WebView not exercised"
+    },
+    {
+      "id": "P2-VOICE-02",
+      "area": "Voice",
+      "title": "Recovery, watchdog, device/focus changes, classified error diagnostics, duplicate guard",
+      "status": "Implemented, unverified",
+      "implementation": "apps/hud/src/hooks/useVoice.ts, components/VoicePanel.tsx, components/voiceUi.ts",
+      "tests": [
+        "apps/hud/src/lib/voice.test.ts"
+      ],
+      "evidence": "Diagnostics last 24 entries; classified titles; no real hardware test",
+      "platformTested": "macOS (build/tests only)",
+      "limitations": "Requires human mic/STT test"
+    },
+    {
+      "id": "P2-SPK-01",
+      "area": "Voice",
+      "title": "Speaker recognition modes with honest unavailability; no fake enrollment",
+      "status": "Blocked",
+      "implementation": "apps/server/src/conversation/service.ts, apps/server/src/capabilities.ts",
+      "tests": [
+        "apps/server/tests/api-phase2.test.ts"
+      ],
+      "evidence": "Anyone/Guest work; enrolled-only returns 409 speaker_verification_unavailable; capability row unavailable",
+      "platformTested": "macOS",
+      "limitations": "No free cloud voice-embedding provider; local speaker models forbidden"
+    },
+    {
+      "id": "P2-CONV-01",
+      "area": "Conversation",
+      "title": "Follow-up starts after response completion, 5-300s/unlimited, separate pause, grace, error recovery, watchdog",
+      "status": "Verified",
+      "implementation": "apps/server/src/conversation/machine.ts, service.ts",
+      "tests": [
+        "apps/server/tests/conversation.test.ts"
+      ],
+      "evidence": "22 conversation tests pass with FakeClock including response-completion, grace, recovery, watchdog",
+      "platformTested": "macOS",
+      "limitations": "Real audio timing unverified"
+    },
+    {
+      "id": "P2-AI-01",
+      "area": "Cloud AI",
+      "title": "Live free-cloud chat, streaming, instruction following, reasoning through OmniRoute",
+      "status": "Verified (live)",
+      "implementation": "apps/server/src/providers/*, apps/server/src/cli/live-check.ts",
+      "tests": [
+        "EDITH_LIVE_CHECK=1 bun run acceptance:live"
+      ],
+      "evidence": "6 PASS 0 FAIL via omniroute:ultron-free; chat 104ms; streaming deltas; BANANA; 240",
+      "platformTested": "macOS (live)",
+      "limitations": "Only via local OmniRoute ultron-free"
+    },
+    {
+      "id": "P2-AI-02",
+      "area": "Cloud AI",
+      "title": "Live tool calling, result continuation, multistep bounded loop",
+      "status": "Verified (live)",
+      "implementation": "apps/server/src/agent/runtime.ts, apps/server/src/tools/*",
+      "tests": [
+        "live-check",
+        "apps/server/tests/agent.test.ts",
+        "apps/server/tests/tools.test.ts"
+      ],
+      "evidence": "system_info round trip and system_info+file_list multistep complete; HUD live turn executed system_info",
+      "platformTested": "macOS (live)",
+      "limitations": "Long open-ended workflows not exhaustively evaluated"
+    },
+    {
+      "id": "P2-AI-03",
+      "area": "Cloud AI",
+      "title": "Task-aware routing, sticky model, performance tracking, reasoning-aware budgets",
+      "status": "Verified (mocked/unit + live)",
+      "implementation": "apps/server/src/providers/router.ts, openai-compatible.ts",
+      "tests": [
+        "apps/server/tests/providers.test.ts"
+      ],
+      "evidence": "Router tests pass; idle timeout 120s; connection/live-check token budgets fixed",
+      "platformTested": "macOS",
+      "limitations": "Multi-provider quality comparisons not measured"
+    },
+    {
+      "id": "P2-TOOLS-01",
+      "area": "Tools",
+      "title": "38 typed tools across apps, files, web, shell, email, calendar, memory, tasks, system, screen",
+      "status": "Verified (tests + live subset)",
+      "implementation": "apps/server/src/tools/*.ts",
+      "tests": [
+        "apps/server/tests/tools.test.ts",
+        "apps/server/tests/agent.test.ts",
+        "live-check"
+      ],
+      "evidence": "Temp file lifecycle, system_info, shell approval, web search, gating tested; live system_info/file_list",
+      "platformTested": "macOS",
+      "limitations": "OS UI automation/clipboard/screen capture/macOS calendar need human permission checks"
+    },
+    {
+      "id": "P2-TOOLS-02",
+      "area": "Tools",
+      "title": "Agent loop dedupe, max 8 calls/step, loop protection, unverified_action_claim",
+      "status": "Verified",
+      "implementation": "apps/server/src/agent/runtime.ts",
+      "tests": [
+        "apps/server/tests/agent.test.ts"
+      ],
+      "evidence": "Loop protection and unverified claim tests pass",
+      "platformTested": "macOS",
+      "limitations": "None"
+    },
+    {
+      "id": "P2-EMAIL-01",
+      "area": "Integrations",
+      "title": "Email pagination, folders/labels, threads, attachments metadata, drafts, approved send, diagnostics, Gmail/Outlook scopes",
+      "status": "Verified (fixture/mocked)",
+      "implementation": "apps/server/src/integrations/email/*, oauth.ts, api/handler.ts",
+      "tests": [
+        "apps/server/tests/email.test.ts",
+        "apps/server/tests/api-phase2.test.ts"
+      ],
+      "evidence": "Fixture tests and API routes pass; raw send route absent (404)",
+      "platformTested": "macOS (fixture)",
+      "limitations": "Live OAuth/mailbox not connected"
+    },
+    {
+      "id": "P2-TTS-01",
+      "area": "Speech output",
+      "title": "Separate synthesis, authorization, playback queue, silent sinks, completion events, cancel; guard blocks playback",
+      "status": "Verified (silent sinks)",
+      "implementation": "apps/server/src/voice/output.ts, voice/tts.ts, conversation/service.ts, api/handler.ts",
+      "tests": [
+        "apps/server/tests/speech-output.test.ts",
+        "apps/server/tests/api-phase2.test.ts"
+      ],
+      "evidence": "11 speech-output tests pass; playbackAllowed false; DevBlockedSink; cancel route works",
+      "platformTested": "macOS",
+      "limitations": "No cloud TTS provider; audible output forbidden pending approval"
+    },
+    {
+      "id": "P2-SET-01",
+      "area": "Settings",
+      "title": "All visible settings wired; persistence verified",
+      "status": "Verified (spot-check + API tests)",
+      "implementation": "packages/contracts/src/settings.ts, apps/hud/src/components/SettingsView.tsx",
+      "tests": [
+        "apps/server/tests/api.test.ts",
+        "Playwright HUD toggle"
+      ],
+      "evidence": "Guest mode toggled in HUD changed backend setting; 47 controls schema-driven; honest speaker notes",
+      "platformTested": "macOS",
+      "limitations": "Not every control individually browser-tested"
+    },
+    {
+      "id": "P2-SEC-01",
+      "area": "Security",
+      "title": "Public repository privacy cleanup, OAuth escaping, CSP, safe external opener, usage strings, secret scan",
+      "status": "Verified",
+      "implementation": "scripts/verify.ts, apps/server/src/integrations/oauth.ts, apps/desktop/src-tauri/src/main.rs, tauri.conf.json, Info.plist, docs",
+      "tests": [
+        "bun run verify",
+        "bun audit",
+        "docs/PHASE2_SECURITY_AUDIT.md"
+      ],
+      "evidence": "Secret scan 161 files clean; bun audit 0 vulns; OAuth escaping; CSP script-src self; open_external_url allowlist; docs cleaned",
+      "platformTested": "macOS",
+      "limitations": "Personal email in two 0.1.0 commit authors remains; safeFetch DNS rebinding gap; Keychain argv; actions tags; alerts disabled"
+    },
+    {
+      "id": "P2-PERF-01",
+      "area": "Platform",
+      "title": "Lifecycle and stability: 120s server idle timeout, cleanup, no duplicate sidechain; measurements",
+      "status": "Implemented, unverified (runtime perf)",
+      "implementation": "apps/server/src/app.ts, apps/desktop/src-tauri/src/main.rs",
+      "tests": [
+        "live-check",
+        "desktop smoke"
+      ],
+      "evidence": "Idle timeout raised; clean close/dispose; installed hidden launch and clean stop verified",
+      "platformTested": "macOS",
+      "limitations": "Startup/idle CPU/RAM/mic latency not measured; no fabricated numbers"
+    },
+    {
+      "id": "P2-OPS-01",
+      "area": "Foundation",
+      "title": "Updated installed app and DMG while preserving data, public commits/push, docs and screenshots",
+      "status": "Verified",
+      "implementation": "apps/desktop, docs/screenshots/, README/CHANGELOG/STATUS/REPORT",
+      "tests": "bun run verify",
+      "evidence": "OpenEdith.app 94.47 MiB, DMG 43.16 MB verified, installed 0.2.0 smoke test passed, data preserved, processes stopped, 4 QA screenshots tracked",
+      "platformTested": "macOS",
+      "limitations": "Windows artifacts not built"
+    }
   ]
 }

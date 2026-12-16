@@ -26,6 +26,7 @@ Errors use `{ "error": { "code": string, "message": string, "details"?: unknown 
 | GET | `/api/settings/export` | — | `{ app, exportedAt, settingsVersion, settings }` |
 | GET | `/api/events?since=<id>` | SSE | `data: {"id":number,"type":string,"at":ISO,"data":object}\n\n` |
 | GET | `/api/diagnostics` | — | `DiagnosticReport` (see contracts) plus `services.stt/tts/noise`, `audioGuard`, `warnings` |
+| GET | `/api/capabilities?refresh=1` | optional refresh | `CapabilityReport`: `{ checkedAt, platform, summary, items: CapabilityItem[] }`; statuses `available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`. Cached 10 s; invalidated by provider/connection changes |
 | POST | `/api/audio/guard/check` | `{ target: "speaker" }` | `{ allowed: boolean, devMode, reason }` (always blocks in development) |
 
 ### Settings envelope
@@ -92,7 +93,9 @@ Behavior by state:
 | Method | Path | Body | Response |
 |---|---|---|---|
 | POST | `/api/voice/transcribe` | `{ audioBase64, mimeType, language? }` | `{ text, provider, language? }` |
-| POST | `/api/voice/synthesize` | `{ text, provider?, voice?, speed?, pitch? }` | `{ provider, voice, speed, pitch, mimeType, audioBase64?, filePath?, playbackAllowed: false, guard: { devMode, audibleAllowed, reason } }` |
+| GET | `/api/voice/voices` | — | `{ provider, configured, availability, voices: [{ id, label?, provider }], detail }` — lists only voices the configured cloud provider can actually generate; empty when no TTS endpoint is configured |
+| POST | `/api/voice/synthesize` | `{ text, provider?, voice?, speed?, pitch? }` | Submits the synthesized artifact to the speech output queue and awaits completion: `{ provider, voice, speed, pitch, mimeType, bytes, durationMsEstimate, audioBase64?, filePath?, artifactId, authorization, playback, playbackAllowed: false, guard }`; in development the blocked sink emits `voice.synthesis` / `speech.blocked` / `speech.completed` and never plays audio |
+| POST | `/api/voice/playback/cancel` | `{ artifactId?: string }` | `{ cancelled: number }` — cancels queued/current speech output |
 | GET | `/api/voice/profiles` | — | `{ profiles: [{ id, name, createdAt }], backend }` |
 | POST | `/api/voice/profiles` | `{ name, sampleBase64, mimeType }` | `{ profile }` (cloud embedding/signature enrollment; returns structured unavailable error if no cloud voice-embedding provider) |
 | DELETE | `/api/voice/profiles/:id` | — | `{ deleted: boolean }` |
@@ -118,7 +121,9 @@ Approval records shown to the HUD have sensitive argument keys redacted. High-ri
 | POST | `/api/providers/refresh` | — | same as GET, force-refreshed |
 | POST | `/api/providers/keys` | `{ name: string, value: string }` | `{ ok: true, name, configured: boolean }` (value never returned) |
 | POST | `/api/providers/keys/delete` | `{ name: string }` | `{ ok: boolean, configured: boolean }` |
-| POST | `/api/providers/test` | `{ providerId?: string, model?: string }` | `{ ok, model?, latencyMs?, textPreview?, error?: { code, message } }` |
+| POST | `/api/providers/test` | `{ providerId?: string, model?: string }` | Performs one real free-cloud completion (320-token budget for reasoning models): `{ ok, verified, model?, latencyMs?, textPreview?, error?: { code, message } }`. `verified` is true only when the reply contains `OPENEDITH_OK`; a saved key or reachable gateway is not enough |
+
+OmniRoute health note: `/api/health` OK plus `/v1/models` HTTP 401 with no client key reports `status: "online"` with built-in free combo `ultron-free` and asks for a real completion test; it is not reported as `auth_error`. Choose `ultron-free` unless `edith-free` is discoverable.
 
 Allowed secret names: `provider.omniroute.apiKey`, `provider.omniroute.baseUrl`, `provider.nvidia.apiKey`, `provider.nvidia.sttBaseUrl`, `provider.nvidia.ttsBaseUrl`, `provider.openrouter.apiKey`, `provider.groq.apiKey`, `provider.deepgram.apiKey`, `provider.openai-compatible.apiKey`, `provider.openai-compatible.baseUrl`, `provider.openai-compatible.sttBaseUrl`, `provider.openai-compatible.ttsBaseUrl`, `oauth.google.clientId`, `oauth.google.clientSecret`, `oauth.microsoft.clientId`, `oauth.microsoft.clientSecret`, `search.brave.apiKey`, `search.tavily.apiKey`.
 
@@ -151,11 +156,23 @@ Allowed secret names: `provider.omniroute.apiKey`, `provider.omniroute.baseUrl`,
 | DELETE | `/api/email/accounts/:id` | — | `{ deleted: boolean }` |
 | POST | `/api/email/search` | `{ accountId?: string, query: string, readState?: "all"\|"read"\|"unread", limit?: number }` | `EmailSearchResult` |
 | POST | `/api/email/read` | `{ accountId: string, messageId: string }` | `{ message: EmailMessage }` (token/approval rules apply) |
+| GET | `/api/email/diagnostics` | — | `{ accounts, providers, missingConfig, notes }` — OAuth config/account token state and API error diagnostics |
+| POST | `/api/email/attachments` | `{ accountId: string, messageId: string }` | `{ attachments: EmailAttachment[] }` metadata only; contents are not downloaded implicitly |
+| POST | `/api/email/threads` | `{ accountId?: string, query?: string, limit?: number }` | `{ threads: EmailThreadSummary[], truncated, status }` |
+| POST | `/api/email/drafts` | `{ accountId: string, to, cc?, bcc?, subject, body, inReplyTo?, threadId? }` | `{ draft: EmailDraft }` — creates a draft only |
+
+There is intentionally **no raw unapproved send endpoint** (`POST /api/email/send` returns 404). Sending happens only through the approval-gated `email_send` tool so the user approves the exact action fingerprint first.
 
 Email content is never sent to cloud models unless `privacyAllowEmailToCloud` is enabled. Fixture accounts exist only when the server is started with test fixtures enabled; normal runtime never fabricates email results.
 
+## Calendar
+
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/api/calendar/upcoming?days=7&accountId=` | days 1–90 | Connected provider events, or `{ events: [], connected: false, reason }` when no authorized calendar account exists. No OS prompt is triggered without an account; the desktop app declares `NSCalendarsUsageDescription`/`NSAppleEventsUsageDescription` for the optional macOS Calendar fallback. |
+
 ## SSE formats for the HUD
 
-`GET /api/events`: raw `ServerEvent` JSON in each `data:` line. Event types include `conversation.state`, `conversation.turn`, `tool.started`, `tool.completed`, `approval.requested`, `approval.resolved`, `settings.changed`, `settings.reset`, `wake.detected`, `notification.created`, `task.updated`, `rule.updated`, `provider.status`, `error`.
+`GET /api/events`: raw `ServerEvent` JSON in each `data:` line. Event types include `conversation.state`, `conversation.turn`, `tool.started`, `tool.completed`, `approval.requested`, `approval.resolved`, `settings.changed`, `settings.reset`, `wake.detected`, `notification.created`, `task.updated`, `rule.updated`, `provider.status`, `provider_fallback`, `voice.synthesis`, `speech.blocked`, `speech.completed`, `collaboration`, `error`.
 
 `POST /api/conversation/stream`: each `data:` line is `{ event, data }` as listed above. Comments (`: ping`) may occur; ignore them.

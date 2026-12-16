@@ -14,6 +14,7 @@ import { AppError, errorCode, errorMessage } from "../core/errors";
 import type { EventBus } from "../core/events";
 import type { Logger } from "../core/logger";
 import { redactString } from "../core/redact";
+import type { CapabilityService } from "../capabilities";
 import type { ConversationMachine } from "../conversation/machine";
 import type { ConversationService } from "../conversation/service";
 import type { CalendarService } from "../integrations/calendar";
@@ -22,6 +23,7 @@ import { OAuthError, oauthResultPage, type OAuthService } from "../integrations/
 import type { BackgroundScheduler } from "../integrations/scheduler";
 import type { MemoryService } from "../memory/service";
 import { ProviderHttpError as ProviderErrorClass } from "../providers/types";
+import { testProviderConnection } from "../providers/connection-test";
 import type { ModelRouter } from "../providers/router";
 import { parseModelKey, type ProviderRegistry } from "../providers/registry";
 import { assertSafePublicUrl } from "../security/ssrf";
@@ -32,6 +34,7 @@ import type { SettingsService } from "../settings/service";
 import type { AppDatabase } from "../storage/database";
 import type { ToolRegistry } from "../tools/registry";
 import type { AudioOutputGuard } from "../voice/guard";
+import type { SpeechOutputService } from "../voice/output";
 import type { TextToSpeechService } from "../voice/tts";
 import type { SpeechToTextService } from "../voice/stt";
 import type { WakeDetector } from "../voice/wake";
@@ -50,6 +53,8 @@ export interface ApiContext {
   guard: AudioOutputGuard;
   stt: SpeechToTextService;
   tts: TextToSpeechService;
+  speechOutput: SpeechOutputService;
+  capabilities: CapabilityService;
   wakeDetector: WakeDetector;
   oauth: OAuthService;
   email: EmailService;
@@ -104,6 +109,26 @@ const EmailSearchSchema = z
   })
   .strict();
 const EmailReadSchema = z.object({ accountId: z.string().trim().min(1).max(120), messageId: z.string().trim().min(1).max(400) }).strict();
+const EmailThreadsSchema = z
+  .object({
+    accountId: z.string().trim().min(1).max(120).optional(),
+    query: z.string().trim().min(1).max(500),
+    readState: z.enum(["all", "read", "unread"]).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  })
+  .strict();
+const EmailDraftSchema = z
+  .object({
+    accountId: z.string().trim().min(1).max(120),
+    to: z.array(z.string().trim().email()).min(1).max(20),
+    cc: z.array(z.string().trim().email()).max(20).optional(),
+    bcc: z.array(z.string().trim().email()).max(20).optional(),
+    subject: z.string().trim().min(1).max(300),
+    body: z.string().min(1).max(20_000),
+    inReplyTo: z.string().trim().max(400).optional(),
+    threadId: z.string().trim().max(400).optional(),
+  })
+  .strict();
 
 const VoiceTranscribeSchema = z.object({ audioBase64: z.string().min(1).max(18_000_000), mimeType: z.string().min(1).max(120), language: z.string().min(2).max(20).optional() }).strict();
 const VoiceUtteranceSchema = z
@@ -349,42 +374,11 @@ async function handleConversationStream(deps: ApiContext, req: Request, rawBody:
 
 async function handleProviderTest(deps: ApiContext, body: unknown) {
   const parsed = z.object({ providerId: z.string().trim().min(1).max(80).optional(), model: z.string().trim().min(1).max(240).optional() }).strict().safeParse(body ?? {});
-  if (!parsed.success) return { ok: false, error: { code: "invalid_request", message: "Invalid provider test request." } };
-  const { providerId, model } = parsed.data;
-  const messages: ChatMessage[] = [
-    { role: "system", content: "This is a connectivity test for OpenEdith. Reply with exactly OPENEDITH_OK and nothing else." },
-    { role: "user", content: "Reply with OPENEDITH_OK" },
-  ];
-  try {
-    let response: { providerId: string; model: string; text: string; latencyMs: number };
-    if (providerId && model) {
-      response = await deps.providerRegistry.chat(providerId, model, { messages, maxTokens: 24, temperature: 0, timeoutMs: 30_000 });
-    } else if (providerId) {
-      const models = (await deps.providerRegistry.getModels()).filter((candidate) => candidate.providerId === providerId);
-      if (models.length === 0) {
-        return { ok: false, error: { code: "no_free_models", message: `No free model is available for provider ${providerId}.` } };
-      }
-      response = await deps.providerRegistry.chat(providerId, models[0]!.id, { messages, maxTokens: 24, temperature: 0, timeoutMs: 30_000 });
-    } else if (model) {
-      const key = model.includes(":") ? parseModelKey(model) : null;
-      if (key) {
-        response = await deps.providerRegistry.chat(key.providerId, key.modelId, { messages, maxTokens: 24, temperature: 0, timeoutMs: 30_000 });
-      } else {
-        response = await deps.providerRegistry.chat("omniroute", model, { messages, maxTokens: 24, temperature: 0, timeoutMs: 30_000 });
-      }
-    } else {
-      response = await deps.router.chat({ messages, mode: "auto", maxTokens: 24, temperature: 0, timeoutMs: 30_000 });
-    }
-    const text = response.text.trim();
-    if (!text) {
-      return { ok: false, model: `${response.providerId}:${response.model}`, latencyMs: Math.round(response.latencyMs), error: { code: "empty_completion", message: "The model returned an empty response." } };
-    }
-    return { ok: true, model: `${response.providerId}:${response.model}`, latencyMs: Math.round(response.latencyMs), textPreview: text.slice(0, 200) };
-  } catch (error) {
-    const code = error instanceof ProviderErrorClass ? error.code : errorCode(error, "provider_test_failed");
-    const message = redactString(errorMessage(error)).slice(0, 400) || "The provider test failed.";
-    return { ok: false, error: { code, message } };
-  }
+  if (!parsed.success) return { ok: false, verified: false, error: { code: "invalid_request", message: "Invalid provider test request." } };
+  const result = await testProviderConnection({ registry: deps.providerRegistry, router: deps.router }, parsed.data);
+  // A successful round trip may reveal newly reachable free models; refresh the catalog.
+  if (result.ok) deps.providerRegistry.invalidate();
+  return result;
 }
 
 export async function handleRequest(req: Request, deps: ApiContext): Promise<Response> {
@@ -487,6 +481,10 @@ export async function handleRequest(req: Request, deps: ApiContext): Promise<Res
     if (resource === "diagnostics" && method === "GET" && !id) {
       const bundle = await computeStatus(deps.status);
       return withCors(json(buildDiagnosticReport(deps.status, bundle)), cors);
+    }
+    if (resource === "capabilities" && method === "GET" && !id) {
+      const report = await deps.capabilities.get(url.searchParams.has("refresh"));
+      return withCors(json(report), cors);
     }
 
     // ---------- Settings ----------
@@ -597,7 +595,27 @@ export async function handleRequest(req: Request, deps: ApiContext): Promise<Res
       if (id === "synthesize" && method === "POST") {
         const body = parseWith(VoiceSynthSchema, await readJson(req, 100_000));
         const result = await deps.tts.synthesize(body.text, { provider: body.provider, voice: body.voice, speed: body.speed, pitch: body.pitch });
-        return withCors(json(result), cors);
+        const submission = deps.speechOutput.submitSynthesized(result, body.text, {
+          conversationId: deps.machine.snapshot().conversationId ?? undefined,
+        });
+        const playback = await submission.completion;
+        return withCors(
+          json({
+            ...result,
+            artifactId: submission.artifact.id,
+            authorization: submission.authorization,
+            playback,
+          }),
+          cors,
+        );
+      }
+      if (id === "voices" && method === "GET" && !extra) {
+        return withCors(json(await deps.tts.voices()), cors);
+      }
+      if (id === "playback" && extra === "cancel" && method === "POST") {
+        const body = parseWith(z.object({ artifactId: z.string().trim().min(1).max(120).optional() }).strict(), await readJson(req, 10_000));
+        const cancelled = deps.speechOutput.cancel(body.artifactId);
+        return withCors(json({ cancelled }), cors);
       }
       if (id === "profiles" && !extra) {
         if (method === "GET") {
@@ -673,7 +691,7 @@ export async function handleRequest(req: Request, deps: ApiContext): Promise<Res
       if (id === "test" && method === "POST") {
         const body = await readJson(req, 20_000);
         const result = await handleProviderTest(deps, body);
-        deps.providerRegistry.invalidate();
+        deps.capabilities.invalidate();
         return withCors(json(result), cors);
       }
     }
@@ -810,6 +828,30 @@ export async function handleRequest(req: Request, deps: ApiContext): Promise<Res
         const message = await deps.email.read(body.accountId, body.messageId);
         return withCors(json({ message }), cors);
       }
+      if (id === "diagnostics" && method === "GET" && !extra) {
+        return withCors(json(await deps.email.diagnostics()), cors);
+      }
+      if (id === "attachments" && method === "POST" && !extra) {
+        const body = parseWith(EmailReadSchema, await readJson(req));
+        return withCors(json(await deps.email.attachments(body.accountId, body.messageId)), cors);
+      }
+      if (id === "threads" && method === "POST" && !extra) {
+        const body = parseWith(EmailThreadsSchema, await readJson(req));
+        return withCors(json(await deps.email.threads({ accountId: body.accountId, query: body.query, readState: body.readState ?? "all", limit: body.limit ?? 100 })), cors);
+      }
+      if (id === "drafts" && method === "POST" && !extra) {
+        const body = parseWith(EmailDraftSchema, await readJson(req));
+        const draft = await deps.email.createDraft(body);
+        return withCors(json(draft), cors);
+      }
+    }
+
+    // ---------- Calendar ----------
+    if (resource === "calendar" && id === "upcoming" && method === "GET" && !extra) {
+      const daysRaw = Number.parseInt(url.searchParams.get("days") ?? "7", 10);
+      const accountId = url.searchParams.get("accountId") ?? undefined;
+      const result = await deps.calendar.upcoming({ accountId, days: Number.isFinite(daysRaw) ? daysRaw : 7 });
+      return withCors(json(result), cors);
     }
 
     const missing = notFound();

@@ -28,7 +28,9 @@ data/
 *.ogg
 *.webm
 recordings/
-screenshots/
+/screenshots/
+# Keep reviewed, non-sensitive documentation screenshots tracked.
+!docs/screenshots/
 artifacts/local/
 test-results/
 

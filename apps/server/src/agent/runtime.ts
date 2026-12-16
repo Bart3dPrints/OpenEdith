@@ -49,13 +49,52 @@ function truncateJson(value: unknown, maxChars: number): unknown {
   return { truncated: true, preview: json.slice(0, maxChars) };
 }
 
+const EMAIL_CLOUD_TOOLS = new Set([
+  "email_search",
+  "email_read",
+  "email_attachments",
+  "email_threads",
+  "email_draft_create",
+  "email_send",
+]);
+
 function availableTools(deps: RuntimeDeps, settings: Settings): ToolDefinition<any>[] {
   return deps.registry.availableFor(currentPlatform()).filter((tool) => {
     if (settings.toolPolicies[tool.id] === "deny") return false;
     if (tool.id === "screen_capture" && !settings.screenAwareness) return false;
-    if ((tool.id === "email_search" || tool.id === "email_read") && !settings.privacyAllowEmailToCloud) return false;
+    if (EMAIL_CLOUD_TOOLS.has(tool.id) && !settings.privacyAllowEmailToCloud) return false;
     return true;
   });
+}
+
+/**
+ * Text-only answers sometimes claim a real-world action was performed. Without any
+ * executed tool, such a claim is not evidence. The pattern is intentionally narrow:
+ * it requires a concrete object (file, email, app, calendar, command, and so on).
+ */
+export function claimsRealWorldAction(text: string): boolean {
+  const claim = /\bI(?:['’]ve|\s+have)?\s+(?:successfully\s+)?(?:opened|launched|quit|closed|activated|switched to|saved|created|wrote|moved|renamed|deleted|removed|copied|sent|drafted|scheduled|fetched|downloaded|researched|organized|executed|ran|searched|checked)\b[^.!?\n]{0,100}\b(app|application|file|files|folder|folders|directory|document|documents|spreadsheet|note|reminder|email|emails|mail|mailbox|message|messages|calendar|event|events|window|browser|command|script|screen|clipboard|page|website|link|inbox)\b/i;
+  return claim.test(text);
+}
+
+function normalizeToolCalls(rawCalls: ToolCall[], steps: number, registry: ToolRegistry): { calls: ToolCall[]; skipped: number } {
+  const usedIds = new Set<string>();
+  const calls: ToolCall[] = [];
+  const maxCalls = 8;
+  for (let index = 0; index < rawCalls.length && calls.length < maxCalls; index++) {
+    const rawCall = rawCalls[index]!;
+    const normalizedName = rawCall.name.trim().replace(/[.\s]+/g, "_").replace(/[^a-zA-Z0-9_-]/g, "");
+    const toolDef = registry.get(normalizedName) ?? registry.get(rawCall.name);
+    let id = typeof rawCall.id === "string" && rawCall.id.trim() ? rawCall.id.trim() : `call_${steps}_${index}`;
+    while (usedIds.has(id)) id = `${id}_${index}`;
+    usedIds.add(id);
+    calls.push({
+      id,
+      name: toolDef?.id ?? normalizedName ?? rawCall.name,
+      arguments: rawCall.arguments && typeof rawCall.arguments === "object" && !Array.isArray(rawCall.arguments) ? rawCall.arguments : {},
+    });
+  }
+  return { calls, skipped: Math.max(0, rawCalls.length - calls.length) };
 }
 
 function shouldCollaborate(settings: Settings, text: string, routeMode: string): boolean {
@@ -162,6 +201,7 @@ export class AgentRuntime {
     const toolsUsed: string[] = [];
     const evidence: Array<Record<string, unknown>> = [];
     const toolResults: ToolResult[] = [];
+    const callCounts = new Map<string, number>();
     const maxSteps = settings.maxAgentSteps;
 
     while (steps < maxSteps) {
@@ -201,29 +241,53 @@ export class AgentRuntime {
         break;
       }
 
-      working.push({ role: "assistant", content: text || null, tool_calls: response.toolCalls });
+      const normalized = normalizeToolCalls(response.toolCalls, steps, this.deps.registry);
+      working.push({ role: "assistant", content: text || null, tool_calls: normalized.calls });
       input.onState("executing_tools");
 
-      for (let index = 0; index < response.toolCalls.length; index++) {
-        const rawCall = response.toolCalls[index]!;
+      if (normalized.skipped > 0) {
+        this.deps.events.emit("agent.tool_calls_truncated", { turnId: input.turnId, requested: response.toolCalls.length, executed: normalized.calls.length });
+      }
+
+      for (const call of normalized.calls) {
         if (input.signal?.aborted) throw new ProviderHttpError("cancelled", "Request cancelled");
-        const normalizedName = rawCall.name.trim().replace(/[.\s]+/g, "_").replace(/[^a-zA-Z0-9_-]/g, "");
-        const toolDef = this.deps.registry.get(normalizedName) ?? this.deps.registry.get(rawCall.name);
-        const call: ToolCall = { id: rawCall.id || `call_${steps}_${index}`, name: toolDef?.id ?? normalizedName ?? rawCall.name, arguments: rawCall.arguments ?? {} };
+        const toolDef = this.deps.registry.get(call.name);
         const title = toolDef?.title ?? call.name;
         const risk = toolDef?.risk ?? "low";
-        input.emit("tool_start", { callId: call.id, tool: call.name, title, argsPreview: JSON.stringify(redactArgs(call.arguments)).slice(0, 320), risk });
+        let fingerprint = "";
+        try {
+          fingerprint = `${call.name}:${JSON.stringify(call.arguments)}`;
+        } catch {
+          fingerprint = call.name;
+        }
+        const priorCount = callCounts.get(fingerprint) ?? 0;
+        input.emit("tool_start", { callId: call.id, tool: call.name, title, argsPreview: JSON.stringify(redactArgs(call.arguments)).slice(0, 320), risk: risk as ToolDescriptor["risk"] });
         this.deps.events.emit("tool.started", { turnId: input.turnId, tool: call.name, callId: call.id, title });
-        const result = await this.deps.executor.execute(call, {
-          turnId: input.turnId,
-          conversationId: input.conversationId,
-          signal: input.signal,
-          emit: input.emit,
-          onState: input.onState,
-        });
-        toolResults.push(result);
-        toolsUsed.push(call.name);
-        evidence.push({ tool: call.name, ok: result.ok, status: result.status, summary: result.summary, error: result.error ?? null });
+        let result: ToolResult;
+        if (priorCount >= 3) {
+          // Bounded execution: stop re-running an identical call after three attempts and tell the model.
+          const message = `Repeated identical call skipped: “${call.name}” already ran three times with the same arguments. Use the previous result or try a different approach.`;
+          result = {
+            ok: false,
+            status: "blocked",
+            summary: message,
+            error: { code: "repeated_tool_call", message },
+            durationMs: 0,
+          };
+          toolResults.push(result);
+        } else {
+          callCounts.set(fingerprint, priorCount + 1);
+          result = await this.deps.executor.execute(call, {
+            turnId: input.turnId,
+            conversationId: input.conversationId,
+            signal: input.signal,
+            emit: input.emit,
+            onState: input.onState,
+          });
+          toolResults.push(result);
+          toolsUsed.push(call.name);
+        }
+        evidence.push({ tool: call.name, ok: result.ok, status: result.status, summary: result.summary, evidence: truncateJson(result.evidence, 900), error: result.error ?? null });
         input.emit("tool_result", {
           callId: call.id,
           tool: call.name,
@@ -267,6 +331,15 @@ export class AgentRuntime {
       finalText = "The model returned no final answer. No action was reported as complete.";
     }
 
+    if (toolResults.length === 0 && status === "complete" && claimsRealWorldAction(finalText)) {
+      status = "unverified";
+      outcomeError = {
+        code: "unverified_action_claim",
+        message: "The answer described a real-world action, but no tool ran in this turn, so the action is not verified.",
+      };
+      finalText = `${finalText}\n\nTool evidence: no tool was executed in this turn, so the claimed action is unverified.`;
+    }
+
     if (nonComplete.length > 0) {
       const completeCount = toolResults.filter((result) => result.ok && result.status === "complete").length;
       const blockedOnly = nonComplete.every((result) => result.status === "blocked");
@@ -300,7 +373,7 @@ export class AgentRuntime {
     if (finalText && shouldCollaborate(settings, input.text, classified.mode) && status !== "failed") {
       const verified = await this.verifyIfEnabled(input, settings, classified.mode, finalText, evidence);
       finalText = verified.text;
-      if (verified.flagged && status === "complete") status = "partial";
+      if (verified.flagged && (status === "complete" || status === "unverified")) status = "partial";
     }
 
     if (!finalText) {

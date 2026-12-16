@@ -5,12 +5,13 @@ import { join } from "node:path";
 import { FakeClock } from "../src/core/clock";
 import { AppError } from "../src/core/errors";
 import { EventBus } from "../src/core/events";
+import { testProviderConnection } from "../src/providers/connection-test";
 import { ProviderRegistry } from "../src/providers/registry";
-import { ModelRouter, classifyTask } from "../src/providers/router";
+import { ModelPerformanceTracker, ModelRouter, classifyIntent, classifyTask } from "../src/providers/router";
 import { ProviderHttpError } from "../src/providers/types";
 import { MemorySecretStore } from "../src/security/secrets";
 import { SettingsService } from "../src/settings/service";
-import { SpeechToTextService } from "../src/voice/stt";
+import { SpeechToTextService, normalizeAudioPayload } from "../src/voice/stt";
 import { chatFetch, chatTextResponse, chatToolCallResponse, jsonResponse, mockFetch } from "./helpers";
 
 const scratch = mkdtempSync(join(tmpdir(), "openedith-provider-test-"));
@@ -34,10 +35,10 @@ async function catchError(fn: () => unknown): Promise<unknown> {
 }
 
 describe("free-only provider registry", () => {
-  test("OmniRoute keeps only edith-free and ultron-free, even when discovery fails", async () => {
+  test("OmniRoute advertises only the existing built-in combo when discovery fails, and keeps free allowed combos when listed", async () => {
     const offline = makeRegistry({ fetchImpl: (async () => { throw new Error("connection refused"); }) as unknown as typeof fetch });
     const models = await offline.registry.getModels();
-    expect(models.map((model) => model.modelKey)).toEqual(["omniroute:edith-free", "omniroute:ultron-free"]);
+    expect(models.map((model) => model.modelKey)).toEqual(["omniroute:ultron-free"]);
     expect(models.every((model) => model.free && model.providerId === "omniroute" && model.source === "combo")).toBe(true);
 
     const filtered = makeRegistry({
@@ -376,5 +377,186 @@ describe("cloud speech-to-text service", () => {
     const auth = await catchError(() => authFail.stt.transcribe({ audioBase64: audioB64, mimeType: "audio/webm" }));
     expect((auth as AppError).code).toBe("stt_auth_error");
     expect((auth as AppError).status).toBe(502);
+  });
+});
+
+describe("Phase 2 routing intelligence and connection tests", () => {
+  test("classifyIntent distinguishes simple, coding, reasoning, web research and computer control", () => {
+    expect(classifyIntent("hello", true)).toMatchObject({ kind: "simple", mode: "fast" });
+    expect(classifyIntent("Fix the TypeScript compile error in this function", true)).toMatchObject({ kind: "coding", mode: "coding" });
+    expect(classifyIntent("Analyze the trade-offs of this architecture", true)).toMatchObject({ kind: "reasoning", mode: "reasoning" });
+    expect(classifyIntent("Search the web and compare sources about battery recycling", true)).toMatchObject({ kind: "web_research", mode: "tools" });
+    expect(classifyIntent("Open Safari and click the download button", true)).toMatchObject({ kind: "computer_control", mode: "tools" });
+    expect(classifyIntent("Switch to the Finder window and close it", true)).toMatchObject({ kind: "computer_control", mode: "tools" });
+    expect(classifyIntent("Open the calendar", true)).toMatchObject({ kind: "action", mode: "tools" });
+    expect(classifyIntent("Search the web and compare sources", false)).toMatchObject({ kind: "reasoning", mode: "reasoning" });
+    expect(classifyTask([{ role: "user", content: "Search the web for free speech APIs" }], "auto", true).reason).toContain("Web research");
+    expect(classifyTask([{ role: "user", content: "Open Safari and click the download button" }], "auto", true).reason).toContain("Computer-control");
+  });
+
+  test("performance tracker is neutral for new models, bounded, and penalises repeated failures", () => {
+    const tracker = new ModelPerformanceTracker(3);
+    expect(tracker.adjustment("a")).toBe(0);
+    tracker.record("a", { ok: true, latencyMs: 1200, at: 1 });
+    // One sample is not enough to change routing scores.
+    expect(tracker.adjustment("a")).toBe(0);
+    tracker.record("a", { ok: true, latencyMs: 1100, at: 2 });
+    expect(tracker.adjustment("a")).toBeGreaterThan(4);
+    tracker.record("b", { ok: false, latencyMs: 0, at: 3 });
+    tracker.record("b", { ok: false, latencyMs: 0, at: 4 });
+    expect(tracker.adjustment("b")).toBeLessThan(-6);
+    tracker.record("c", { ok: true, latencyMs: 4000, at: 5 });
+    tracker.record("d", { ok: true, latencyMs: 4000, at: 6 });
+    expect(tracker.size()).toBe(3);
+    expect(tracker.snapshot("a")).toBeUndefined();
+    expect(tracker.snapshot("b")?.consecutiveFailures).toBe(2);
+  });
+
+  test("router keeps the same model for follow-up turns after a fallback cooldown expires", async () => {
+    const mock = chatFetch({
+      onChat: (body) => {
+        if (body.model === "edith-free") return jsonResponse({ error: { message: "gateway down" } }, 503);
+        return chatTextResponse(["OK"]);
+      },
+    });
+    const { router, clock, registry } = makeRegistry({ fetchImpl: mock.fetchImpl });
+    const first = await router.chat({ messages: [{ role: "user", content: "hello" }], sessionKey: "conv-1" });
+    expect(first.model).toBe("ultron-free");
+    clock.advance(31_000);
+    // Health/model caches expire after 5 minutes; refresh just the provider cache expiry is not needed here.
+    await registry.getModels(true);
+    const second = await router.chat({ messages: [{ role: "user", content: "thanks" }], sessionKey: "conv-1" });
+    expect(second.attempts.length).toBe(1);
+    expect(second.model).toBe("ultron-free");
+    expect(router.performanceSnapshot("omniroute:ultron-free")?.successes).toBe(2);
+    expect(router.performanceSnapshot("omniroute:edith-free")?.consecutiveFailures).toBe(1);
+  });
+
+  test("router switches models when the task type changes even inside the same conversation", async () => {
+    const models = [
+      { id: "edith-free" },
+      { id: "ultron-free" },
+    ];
+    const mock = chatFetch({
+      models,
+      onChat: () => chatTextResponse(["ok"]),
+    });
+    const { router } = makeRegistry({ fetchImpl: mock.fetchImpl });
+    const simple = await router.plan({ messages: [{ role: "user", content: "hello" }], sessionKey: "conv-mode" });
+    expect(simple.mode).toBe("fast");
+    const coding = await router.plan({ messages: [{ role: "user", content: "debug this typescript function" }], sessionKey: "conv-mode" });
+    expect(coding.mode).toBe("coding");
+    expect(coding.candidates.length).toBeGreaterThan(0);
+  });
+
+  test("testProviderConnection verifies real completions and reports failures truthfully", async () => {
+    let reply = "OPENEDITH_OK";
+    const mock = chatFetch({
+      onChat: () => chatTextResponse([reply]),
+    });
+    const { router, registry } = makeRegistry({ fetchImpl: mock.fetchImpl });
+    const good = await testProviderConnection({ registry, router }, {});
+    expect(good.ok).toBe(true);
+    expect(good.verified).toBe(true);
+    expect(good.model).toBe("omniroute:edith-free");
+    expect(good.textPreview).toBe("OPENEDITH_OK");
+    expect(good.latencyMs).toBeGreaterThanOrEqual(0);
+
+    reply = "I am not sure what you want.";
+    const unverified = await testProviderConnection({ registry, router }, { providerId: "omniroute", model: "edith-free" });
+    expect(unverified.ok).toBe(true);
+    expect(unverified.verified).toBe(false);
+
+    reply = "";
+    const empty = await testProviderConnection({ registry, router }, { providerId: "omniroute", model: "edith-free" });
+    expect(empty.ok).toBe(false);
+    expect(empty.error?.code).toBe("empty_completion");
+
+    const failing = chatFetch({ onChat: () => jsonResponse({ error: { message: "bad gateway" } }, 503) });
+    const failingReg = makeRegistry({ fetchImpl: failing.fetchImpl });
+    const failure = await testProviderConnection(failingReg, {});
+    expect(failure.ok).toBe(false);
+    expect(failure.verified).toBe(false);
+    expect(failure.error?.message.length).toBeGreaterThan(0);
+
+    const missing = await testProviderConnection({ registry, router }, { providerId: "nvidia" });
+    expect(missing.ok).toBe(false);
+    expect(missing.error?.code).toBe("no_free_models");
+  });
+
+  test("OmniRoute stays online with built-in free combos when /v1/models needs a client API key", async () => {
+    const fetchImpl = mockFetch((call) => {
+      if (call.url.endsWith("/api/health")) return jsonResponse({ status: "ok" });
+      if (call.url.endsWith("/models")) return jsonResponse({ error: { message: "Authentication required" } }, 401);
+      return jsonResponse({ error: { message: "unexpected" } }, 404);
+    }).fetchImpl;
+    const { registry } = makeRegistry({ fetchImpl });
+    const health = await registry.getHealth();
+    const omni = health.find((item) => item.id === "omniroute")!;
+    expect(omni.status).toBe("online");
+    expect(omni.detail).toContain("free combos");
+    expect(omni.detail).toContain("401");
+    // A saved key or a healthy gateway is never treated as a verified model call.
+    expect(omni.detail).toContain("Test connection");
+  });
+});
+
+describe("STT audio normalization and WAV uploads", () => {
+  function tinyWav(): Buffer {
+    const buffer = Buffer.alloc(44);
+    buffer.write("RIFF", 0, "ascii");
+    buffer.writeUInt32LE(36, 4);
+    buffer.write("WAVE", 8, "ascii");
+    buffer.write("fmt ", 12, "ascii");
+    buffer.writeUInt32LE(16, 16);
+    buffer.writeUInt16LE(1, 20);
+    buffer.writeUInt16LE(1, 22);
+    buffer.writeUInt32LE(16_000, 24);
+    buffer.writeUInt32LE(32_000, 28);
+    buffer.writeUInt16LE(2, 32);
+    buffer.writeUInt16LE(16, 34);
+    buffer.write("data", 36, "ascii");
+    buffer.writeUInt32LE(0, 40);
+    return buffer;
+  }
+
+  test("normalizeAudioPayload detects containers by magic bytes and picks the right extension", () => {
+    const wav = tinyWav();
+    expect(normalizeAudioPayload(wav, "audio/webm")).toEqual({ mimeType: "audio/wav", extension: "wav", filename: "speech.wav" });
+    expect(normalizeAudioPayload(Buffer.from("OggS-fake"), "application/octet-stream")).toMatchObject({ mimeType: "audio/ogg", filename: "speech.ogg" });
+    expect(normalizeAudioPayload(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0]), "audio/webm")).toMatchObject({ mimeType: "audio/webm", filename: "speech.webm" });
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypM4A ", "ascii")]);
+    expect(normalizeAudioPayload(mp4, "audio/x-m4a")).toMatchObject({ mimeType: "audio/mp4", filename: "speech.m4a" });
+    expect(normalizeAudioPayload(Buffer.from("ID3fake"), "audio/mpeg")).toMatchObject({ mimeType: "audio/mpeg", filename: "speech.mp3" });
+    expect(normalizeAudioPayload(Buffer.from("plain-bytes"), "audio/x-wav")).toMatchObject({ mimeType: "audio/wav", filename: "speech.wav" });
+  });
+
+  test("Groq upload uses speech.wav and forwards the optional prompt hint", async () => {
+    let captured: { form: FormData; url: string } | null = null;
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      captured = { form: init?.body as FormData, url: String(input) };
+      return jsonResponse({ text: "hello from wav" });
+    }) as unknown as typeof fetch;
+    const dir = mkdtempSync(join(scratch, "stt-wav-"));
+    const settings = new SettingsService(join(dir, "settings.json"), new EventBus());
+    settings.load();
+    settings.update({ sttProvider: "groq" });
+    const stt = new SpeechToTextService({
+      secrets: new MemorySecretStore({ "provider.groq.apiKey": "gsk_test" }),
+      settings,
+      env: {},
+      fetchImpl,
+      validateUrl: async () => undefined,
+    });
+    const result = await stt.transcribe({
+      audioBase64: `data:audio/webm;base64,${tinyWav().toString("base64")}`,
+      mimeType: "audio/webm",
+      prompt: "Hey Edith, EDITH",
+    });
+    expect(result.text).toBe("hello from wav");
+    const file = captured!.form.get("file") as File;
+    expect(file.name).toBe("speech.wav");
+    expect(file.type).toBe("audio/wav");
+    expect(captured!.form.get("prompt")).toBe("Hey Edith, EDITH");
   });
 });
