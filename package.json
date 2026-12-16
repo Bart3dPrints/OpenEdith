@@ -1,0 +1,36 @@
+{
+  "name": "openedith",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "OpenEdith — a free-cloud, privacy-minded personal AI assistant for macOS and Windows",
+  "workspaces": [
+    "apps/server",
+    "apps/hud",
+    "packages/contracts"
+  ],
+  "scripts": {
+    "dev:server": "bun run --cwd apps/server dev",
+    "dev:hud": "bun run --cwd apps/hud dev",
+    "build:contracts": "bun run --cwd packages/contracts typecheck",
+    "build:server": "bun run --cwd apps/server build",
+    "build:hud": "bun run --cwd apps/hud build",
+    "build": "bun run build:contracts && bun run build:hud && bun run build:server",
+    "typecheck": "bun run --cwd packages/contracts typecheck && bun run --cwd apps/server typecheck && bun run --cwd apps/hud typecheck",
+    "test:server": "bun run --cwd apps/server test",
+    "test:hud": "bun run --cwd apps/hud test",
+    "test": "bun run test:server && bun run test:hud",
+    "lint": "bun run typecheck",
+    "desktop:dev": "bun run --cwd apps/desktop tauri:dev",
+    "desktop:build": "bun run --cwd apps/desktop tauri:build",
+    "verify": "bun run scripts/verify.ts",
+    "acceptance:live": "bun run apps/server/src/cli/live-check.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.11",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "bun": ">=1.2.0"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OpenEdith",
+  "version": "0.1.0",
+  "identifier": "com.openedith.desktop",
+  "build": {
+    "frontendDist": "../../hud/dist",
+    "devUrl": "http://127.0.0.1:21421",
+    "beforeDevCommand": "",
+    "beforeBuildCommand": "bun run build:sidecar"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "OpenEdith",
+        "width": 1360,
+        "height": 880,
+        "minWidth": 980,
+        "minHeight": 640,
+        "resizable": true,
+        "center": true,
+        "fullscreen": false,
+        "decorations": true,
+        "transparent": false,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:21420 http://localhost:21420 ws://127.0.0.1:21420 ws://localhost:21420 http://127.0.0.1:21421 http://localhost:21421 ws://127.0.0.1:21421 ws://localhost:21421; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; frame-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "externalBin": ["binaries/edith-server"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "category": "Utility",
+    "copyright": "Copyright © 2026 OpenEdith contributors. Licensed under Apache-2.0.",
+    "shortDescription": "EDITH — your private, free-cloud personal AI assistant",
+    "longDescription": "OpenEdith is a desktop personal assistant with a futuristic emerald HUD, verified tool execution, memory, cloud AI routing, and a hard silent-development audio guard. OpenEdith is an independent project and is not affiliated with Marvel.",
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "signingIdentity": "-"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

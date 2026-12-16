@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="72%">
+      <stop offset="0%" stop-color="#0c241c"/>
+      <stop offset="55%" stop-color="#050b09"/>
+      <stop offset="100%" stop-color="#020403"/>
+    </radialGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="260" y1="320" x2="780" y2="710">
+      <stop offset="0%" stop-color="#7dffd0"/>
+      <stop offset="45%" stop-color="#2ee59a"/>
+      <stop offset="100%" stop-color="#0a8f61"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="16" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect x="28" y="28" width="968" height="968" rx="228" fill="url(#bg)"/>
+  <rect x="29" y="29" width="966" height="966" rx="227" fill="none" stroke="#153a2c" stroke-width="2"/>
+
+  <!-- Outer precision rings -->
+  <circle cx="512" cy="512" r="356" fill="none" stroke="#1c6b4f" stroke-opacity="0.45" stroke-width="4"/>
+  <circle cx="512" cy="512" r="326" fill="none" stroke="url(#edge)" stroke-opacity="0.85" stroke-width="9" stroke-linecap="round" stroke-dasharray="188 66 88 72 420 96 150 70"/>
+  <circle cx="512" cy="512" r="284" fill="none" stroke="#22543f" stroke-opacity="0.55" stroke-width="3" stroke-dasharray="5 20"/>
+
+  <!-- Cardinal geometry -->
+  <path d="M512 132 L526 158 L512 184 L498 158 Z" fill="#5cf5b8"/>
+  <path d="M512 840 L526 866 L512 892 L498 866 Z" fill="#1b9f6f"/>
+  <path d="M132 512 L158 498 L184 512 L158 526 Z" fill="#2bd598"/>
+  <path d="M840 512 L866 526 L892 512 L866 498 Z" fill="#2bd598"/>
+
+  <!-- Original E / D geometric monogram -->
+  <g fill="none" stroke="url(#edge)" stroke-width="52" stroke-linecap="square" stroke-linejoin="miter" filter="url(#glow)">
+    <!-- E -->
+    <path d="M300 356 H492"/>
+    <path d="M300 356 V668"/>
+    <path d="M300 512 H458"/>
+    <path d="M300 668 H492"/>
+    <!-- D: shared vertical + faceted bowl -->
+    <path d="M566 356 V668"/>
+    <path d="M566 356 H628 C690 356 734 408 734 486 V538 C734 616 690 668 628 668 H566"/>
+  </g>
+  <!-- Central core accent -->
+  <path d="M528 484 L552 512 L528 540 L504 512 Z" fill="#d9fff1"/>
+</svg>

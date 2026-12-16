@@ -1,0 +1,50 @@
+# Dependencies and build output
+node_modules/
+dist/
+target/
+build/
+*.tsbuildinfo
+coverage/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.log
+
+# User data, recordings, databases, and captures
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
+*.wav
+*.mp3
+*.ogg
+*.webm
+recordings/
+screenshots/
+artifacts/local/
+test-results/
+
+# Editors and OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Freebuff/runtime internals
+.freebuff/
+
+# Tauri generated files
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/binaries/
+
+# Bun compile temporary files
+*.bun-build
