@@ -12,7 +12,7 @@
     "liveProvidersTested": true,
     "audibleOutputTested": false,
     "liveProvidersScope": "OmniRoute gateway (existing ultron-free combo): chat, streaming, instruction following, reasoning, tool call + continuation, multistep tool execution. Direct NVIDIA/OpenRouter/Groq keys, cloud STT/TTS, live OAuth email not tested.",
-    "tests": "197 backend (13 files) + 42 HUD (4 files)"
+    "tests": "198 backend (13 files) + 43 HUD (4 files)"
   },
   "statusValues": [
     "Not started",
@@ -421,7 +421,7 @@
       "id": "CC-05",
       "area": "Computer control",
       "title": "Web search/fetch with SSRF protection",
-      "status": "Verified (keyless live search)",
+      "status": "Verified",
       "implementation": "apps/server/src/tools/web.ts, apps/server/src/security/ssrf.ts",
       "tests": [
         "apps/server/tests/tools.test.ts"
@@ -570,7 +570,7 @@
       "id": "HUD-01",
       "area": "HUD",
       "title": "Original emerald HUD with live state orb, transcript, tools, approvals, memory, connections, diagnostics, settings",
-      "status": "Verified (browser QA)",
+      "status": "Verified",
       "implementation": "apps/hud/src/**",
       "tests": [
         "apps/hud/src/lib/format.test.ts",
@@ -580,7 +580,7 @@
         "bun run typecheck",
         "Playwright QA"
       ],
-      "evidence": "42 HUD tests pass; Playwright QA at 1440/1024/820; live completion test and live chat tool turn verified in HUD; screenshots in docs/screenshots/",
+      "evidence": "43 HUD tests pass; Playwright QA at 1440/1024/820; live completion test and live chat turn verified in HUD; refreshed screenshots in docs/screenshots/",
       "platformTested": "macOS (Chromium via Playwright + HUD build)",
       "limitations": "Human review of installed WKWebView pending; not all controls clicked"
     },
@@ -739,7 +739,7 @@
       "id": "P2-HUD-01",
       "area": "HUD",
       "title": "OpenUltron-inspired emerald three-column HUD with reactive Canvas2D particle orb and real mic modulation",
-      "status": "Verified (browser QA)",
+      "status": "Verified",
       "implementation": "apps/hud/src/App.tsx, styles.css, components/NeuralOrb.tsx, lib/orbEngine.ts",
       "tests": [
         "apps/hud/src/lib/orbEngine.test.ts",
@@ -753,14 +753,14 @@
       "id": "P2-HUD-02",
       "area": "HUD",
       "title": "Capabilities & first-time setup dashboard with real statuses, actions and live completion test",
-      "status": "Verified (browser + API)",
+      "status": "Verified",
       "implementation": "apps/server/src/capabilities.ts, apps/hud/src/components/CapabilitiesView.tsx",
       "tests": [
         "apps/server/tests/capabilities.test.ts",
         "apps/server/tests/api-phase2.test.ts",
         "Playwright QA"
       ],
-      "evidence": "19 capability rows from installed backend; HUD live test succeeded omniroute:ultron-free 884ms OPENEDITH_OK",
+      "evidence": "19 capability rows from installed backend; HUD live test succeeded in final QA pass (EDITH Free · Gateway, OPENEDITH_OK, 37 ms); refreshed screenshot in docs/screenshots/hud-capabilities.png",
       "platformTested": "macOS",
       "limitations": "Speech/OAuth rows depend on future credentials"
     },
@@ -834,7 +834,7 @@
       "id": "P2-AI-01",
       "area": "Cloud AI",
       "title": "Live free-cloud chat, streaming, instruction following, reasoning through OmniRoute",
-      "status": "Verified (live)",
+      "status": "Verified",
       "implementation": "apps/server/src/providers/*, apps/server/src/cli/live-check.ts",
       "tests": [
         "EDITH_LIVE_CHECK=1 bun run acceptance:live"
@@ -847,7 +847,7 @@
       "id": "P2-AI-02",
       "area": "Cloud AI",
       "title": "Live tool calling, result continuation, multistep bounded loop",
-      "status": "Verified (live)",
+      "status": "Verified",
       "implementation": "apps/server/src/agent/runtime.ts, apps/server/src/tools/*",
       "tests": [
         "live-check",
@@ -862,7 +862,7 @@
       "id": "P2-AI-03",
       "area": "Cloud AI",
       "title": "Task-aware routing, sticky model, performance tracking, reasoning-aware budgets",
-      "status": "Verified (mocked/unit + live)",
+      "status": "Verified",
       "implementation": "apps/server/src/providers/router.ts, openai-compatible.ts",
       "tests": [
         "apps/server/tests/providers.test.ts"
@@ -875,7 +875,7 @@
       "id": "P2-TOOLS-01",
       "area": "Tools",
       "title": "38 typed tools across apps, files, web, shell, email, calendar, memory, tasks, system, screen",
-      "status": "Verified (tests + live subset)",
+      "status": "Verified",
       "implementation": "apps/server/src/tools/*.ts",
       "tests": [
         "apps/server/tests/tools.test.ts",
@@ -903,7 +903,7 @@
       "id": "P2-EMAIL-01",
       "area": "Integrations",
       "title": "Email pagination, folders/labels, threads, attachments metadata, drafts, approved send, diagnostics, Gmail/Outlook scopes",
-      "status": "Verified (fixture/mocked)",
+      "status": "Verified",
       "implementation": "apps/server/src/integrations/email/*, oauth.ts, api/handler.ts",
       "tests": [
         "apps/server/tests/email.test.ts",
@@ -917,7 +917,7 @@
       "id": "P2-TTS-01",
       "area": "Speech output",
       "title": "Separate synthesis, authorization, playback queue, silent sinks, completion events, cancel; guard blocks playback",
-      "status": "Verified (silent sinks)",
+      "status": "Verified",
       "implementation": "apps/server/src/voice/output.ts, voice/tts.ts, conversation/service.ts, api/handler.ts",
       "tests": [
         "apps/server/tests/speech-output.test.ts",
@@ -931,7 +931,7 @@
       "id": "P2-SET-01",
       "area": "Settings",
       "title": "All visible settings wired; persistence verified",
-      "status": "Verified (spot-check + API tests)",
+      "status": "Verified",
       "implementation": "packages/contracts/src/settings.ts, apps/hud/src/components/SettingsView.tsx",
       "tests": [
         "apps/server/tests/api.test.ts",
@@ -960,15 +960,15 @@
       "id": "P2-PERF-01",
       "area": "Platform",
       "title": "Lifecycle and stability: 120s server idle timeout, cleanup, no duplicate sidechain; measurements",
-      "status": "Implemented, unverified (runtime perf)",
+      "status": "Implemented, unverified",
       "implementation": "apps/server/src/app.ts, apps/desktop/src-tauri/src/main.rs",
       "tests": [
         "live-check",
         "desktop smoke"
       ],
-      "evidence": "Idle timeout raised; clean close/dispose; installed hidden launch and clean stop verified",
+      "evidence": "Idle timeout raised; clean close/dispose; installed hidden launch and clean stop verified Measured startup/RSS recorded in VERIFICATION_REPORT.md Packaging #7.",
       "platformTested": "macOS",
-      "limitations": "Startup/idle CPU/RAM/mic latency not measured; no fabricated numbers"
+      "limitations": "Single-sample installed-app measurement only: startup 1,723 ms to /api/health 200, idle RSS 35.8 MB server + 91.1 MB desktop main process. Idle CPU, renderer frame cost, microphone processing and Windows performance not measured."
     },
     {
       "id": "P2-OPS-01",

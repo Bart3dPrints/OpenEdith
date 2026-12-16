@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, ExternalLink, RefreshCw, Settings, ShieldCheck, Unplug } from "lucide-react";
 import type { CapabilityCategory, CapabilityItem, CapabilityReport, CapabilityStatus } from "@openedith/contracts";
 import { apiRequest, describeError, errorCode, openExternalUrl } from "../lib/api";
-import { formatDateTime, formatLatency } from "../lib/format";
+import { displayModelName, formatDateTime, formatLatency } from "../lib/format";
 import type { ToastItem, ViewId } from "../lib/ui";
 
 interface CapabilitiesViewProps {
@@ -34,6 +34,7 @@ const VIEW_IDS: ViewId[] = ["assistant", "memory", "activity", "connections", "c
 
 interface CompletionTestResult {
   ok: boolean;
+  verified?: boolean;
   model?: string;
   latencyMs?: number;
   textPreview?: string;
@@ -97,7 +98,8 @@ export function CapabilitiesView({ onNavigate, onToast }: CapabilitiesViewProps)
     try {
       const result = await apiRequest<CompletionTestResult>("/api/providers/test", { method: "POST", body: {} });
       setTestResult(result);
-      if (result.ok) onToast({ kind: "success", title: "Live completion succeeded", message: result.model ? `Model: ${result.model}` : undefined });
+      if (result.ok && result.verified === true) onToast({ kind: "success", title: "Live completion succeeded", message: result.model ? `Model: ${displayModelName(result.model)}` : undefined });
+      else if (result.ok) onToast({ kind: "info", title: "Reply received — not verified", message: "The provider replied without the exact OPENEDITH_OK marker." });
       else onToast({ kind: "error", title: "Live completion failed", message: result.error?.message ?? "The provider returned an error." });
     } catch (caught) {
       const failure = { ok: false, error: { code: errorCode(caught), message: describeError(caught) } };
@@ -184,24 +186,32 @@ export function CapabilitiesView({ onNavigate, onToast }: CapabilitiesViewProps)
             Open Connections
           </button>
         </div>
-        {testResult && (
-          <div className={`test-result ${testResult.ok ? "test-result--ok" : "test-result--error"}`} role="status">
-            <div className="test-result-head">
-              {testResult.ok ? <Check size={16} aria-hidden="true" /> : <Unplug size={16} aria-hidden="true" />}
-              <strong>{testResult.ok ? "Live completion succeeded" : "Live completion failed"}</strong>
-              {testResult.model && <code>{testResult.model}</code>}
-              {testResult.latencyMs !== undefined && <span className="muted-small">{formatLatency(testResult.latencyMs)}</span>}
+        {testResult && (() => {
+          const verifiedOk = testResult.ok && testResult.verified === true;
+          return (
+            <div className={`test-result ${verifiedOk ? "test-result--ok" : "test-result--error"}`} role="status">
+              <div className="test-result-head">
+                {verifiedOk ? <Check size={16} aria-hidden="true" /> : <Unplug size={16} aria-hidden="true" />}
+                <strong>{verifiedOk ? "Live completion succeeded" : testResult.ok ? "Reply received — not verified" : "Live completion failed"}</strong>
+                {testResult.model && <code>{displayModelName(testResult.model)}</code>}
+                {testResult.latencyMs !== undefined && <span className="muted-small">{formatLatency(testResult.latencyMs)}</span>}
+              </div>
+              {verifiedOk ? (
+                <p className="test-preview">{testResult.textPreview || "(empty response text)"}</p>
+              ) : testResult.ok ? (
+                <p className="inline-error">
+                  The provider replied, but not with the exact OPENEDITH_OK marker, so this connection is not verified.{" "}
+                  {testResult.textPreview ? `Reply: ${testResult.textPreview}` : "The response was empty."}
+                </p>
+              ) : (
+                <p className="inline-error">
+                  {testResult.error?.code ? `${testResult.error.code}: ` : ""}
+                  {testResult.error?.message ?? "The provider returned an error."}
+                </p>
+              )}
             </div>
-            {testResult.ok ? (
-              <p className="test-preview">{testResult.textPreview || "(empty response text)"}</p>
-            ) : (
-              <p className="inline-error">
-                {testResult.error?.code ? `${testResult.error.code}: ` : ""}
-                {testResult.error?.message ?? "The provider returned an error."}
-              </p>
-            )}
-          </div>
-        )}
+          );
+        })()}
       </section>
 
       {report && (

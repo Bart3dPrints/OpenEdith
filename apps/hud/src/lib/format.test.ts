@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CONVERSATION_STATES } from "@openedith/contracts";
 import {
   STATE_META,
+  displayModelName,
   followUpRemainingMs,
   formatCountdown,
   humanizeToken,
@@ -54,6 +55,15 @@ describe("follow-up timer helpers", () => {
 });
 
 describe("label helpers", () => {
+  it("hides internal upstream combo ids behind EDITH Free aliases", () => {
+    expect(displayModelName("omniroute:ultron-free")).toBe("EDITH Free · Gateway");
+    expect(displayModelName("omniroute:edith-free")).toBe("EDITH Free");
+    expect(displayModelName("nvidia:meta/llama-3.1-8b-instruct")).toBe("nvidia:meta/llama-3.1-8b-instruct");
+    expect(displayModelName(null)).toBe("None");
+    const alias = displayModelName("omniroute:ultron-free");
+    expect(alias.toLowerCase()).not.toContain("ultron");
+  });
+
   it("humanizes routing and status tokens", () => {
     expect(humanizeToken("followup_listening")).toBe("Followup Listening");
     expect(humanizeToken("enrolled_only")).toBe("Enrolled speakers only");

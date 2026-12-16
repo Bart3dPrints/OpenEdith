@@ -83,3 +83,18 @@ User-facing surfaces (HUD, desktop menus/window titles/tray strings, installer m
 ## Bottom line
 
 No exposed real credentials, private keys, recordings, databases or user data were found in the tracked files or Git history. The main privacy issues are the personal email address in public commit metadata, the personal home-directory path in four docs, and hardware details in status docs; the main hardening items are escaping in the OAuth result page, DNS-rebinding pinning in `safeFetch`, Tauri CSP tightening, personal-path cleanup and enabling GitHub secret scanning/Dependabot. None of these findings is a critical secret leak.
+
+## Post-audit fixes (applied before release)
+
+An independent review of the Phase 2 working tree (run before these fixes; details above describe that snapshot) found no exposed credentials. The actionable findings were fixed and re-tested in the release commit:
+
+- **External URL opener (`open_external_url`):** now accepts `&` and `%` (required by OAuth URLs), still rejects whitespace/control chars and `"'\`|<>^`; macOS uses `/usr/bin/open` with the URL as one argument; Windows uses `rundll32.exe url.dll,FileProtocolHandler <url>` (no `cmd.exe` string parsing). The HUD fallback no longer treats `noopener`'s `null` return as failure.
+- **CSP and AudioWorklet:** `script-src 'self' blob:` and `worker-src 'self' blob:` allow the local microphone AudioWorklet module loaded from a blob URL; remote scripts and inline scripts stay blocked.
+- **Local macOS Calendar:** no longer invoked implicitly. Reading the local Calendar app requires an explicit request (`source=local` on the API, `local=true` on the `calendar_upcoming` tool) and the UI/docs say that macOS may prompt for Automation/Calendar permission.
+- **Live completion verification:** `isMarkerReply` accepts only the reply itself (optional code fences/quotes/punctuation), not a sentence that mentions `OPENEDITH_OK`. The HUD shows green success only when `ok && verified === true`; an unverified reply gets a warning-style error with the reply text. Regression tests cover both cases.
+- **API docs:** aligned with the server for `/api/capabilities`, `/api/email/threads`, `/api/email/drafts`, `/api/email/diagnostics`, `/api/calendar/upcoming` (days 1–30) and `/api/providers/test`. Capability cache is invalidated when provider keys are saved or deleted.
+- **HUD branding:** the gateway free combo is shown as **EDITH Free · Gateway** (or **EDITH Free** for `edith-free`) in user-facing labels and toast/transcript tags; raw combo ids remain only in API values, config and legal docs. The backend health text no longer prints combo ids.
+- **Gateway health:** during the final QA pass OmniRoute returned HTTP 401 on `/api/health` while `/v1/models` and chat worked. Health now treats 401/403/404 from `/api/health` as “gateway listening” and uses `/v1/models` with the configured key as the real probe (covered by a new test). The live HUD completion test then passed (`OPENEDITH_OK`).
+- **Registry and docs:** capability row counts standardized to 19; `docs/requirements.json` statuses normalized to its own enum (59 Verified, 10 Implemented/unverified, 3 Blocked) with qualifiers kept in evidence; stale screenshots refreshed from the running HUD.
+
+Residual items not changed in this milestone: personal email in two 0.1.0 commit objects (history rewrite needs explicit approval), GitHub secret scanning/Dependabot alerts disabled at repository level, `cargo audit` unavailable, and `safeFetch` DNS-rebinding pinning (loopback/localhost only usage documented).

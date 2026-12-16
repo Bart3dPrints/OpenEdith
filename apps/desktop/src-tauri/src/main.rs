@@ -335,10 +335,12 @@ fn open_external_url(url: String) -> Result<(), String> {
     let allowed_scheme = target.starts_with("https://")
         || target.starts_with("x-apple.systempreferences:")
         || target.starts_with("ms-settings:");
+    // OAuth URLs contain '&' and percent-encoded '%' parameters, so those must be allowed.
+    // Every opener below passes the URL as a single argv element (never through a shell).
     let unsafe_chars = target
         .chars()
-        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '&' | '|' | '<' | '>' | '^' | '%' | '`'));
-    if !allowed_scheme || unsafe_chars || target.len() > 2048 {
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '|' | '<' | '>' | '^' | '`'));
+    if !allowed_scheme || unsafe_chars || target.len() > 4096 {
         return Err("This link is not allowed.".to_string());
     }
     #[cfg(target_os = "macos")]
@@ -350,8 +352,9 @@ fn open_external_url(url: String) -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &target])
+        // rundll32 receives the URL as one argument; avoid cmd.exe string parsing where '&' is special.
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", &target])
             .spawn()
             .map_err(|error| format!("Could not open link: {error}"))?;
     }

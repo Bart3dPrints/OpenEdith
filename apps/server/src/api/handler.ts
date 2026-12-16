@@ -678,6 +678,7 @@ export async function handleRequest(req: Request, deps: ApiContext): Promise<Res
           throw new AppError("secret_store_error", `Could not write the credential to secure storage: ${redactString(errorMessage(error)).slice(0, 160)}`, 500);
         }
         deps.providerRegistry.invalidate();
+        deps.capabilities.invalidate();
         return withCors(json({ ok: true, name: body.name, configured: (await deps.secrets.get(body.name)) !== null }), cors);
       }
       if (id === "keys" && extra === "delete" && method === "POST") {
@@ -685,6 +686,7 @@ export async function handleRequest(req: Request, deps: ApiContext): Promise<Res
         if (!isAllowedSecretName(body.name)) throw new AppError("invalid_secret_name", "Secret name is not allowed.", 422);
         await deps.secrets.delete(body.name);
         deps.providerRegistry.invalidate();
+        deps.capabilities.invalidate();
         const configured = (await deps.secrets.get(body.name)) !== null;
         return withCors(json({ ok: true, configured }), cors);
       }
@@ -850,7 +852,9 @@ export async function handleRequest(req: Request, deps: ApiContext): Promise<Res
     if (resource === "calendar" && id === "upcoming" && method === "GET" && !extra) {
       const daysRaw = Number.parseInt(url.searchParams.get("days") ?? "7", 10);
       const accountId = url.searchParams.get("accountId") ?? undefined;
-      const result = await deps.calendar.upcoming({ accountId, days: Number.isFinite(daysRaw) ? daysRaw : 7 });
+      // Local macOS Calendar is only read when explicitly requested (source=local); it may prompt for Automation.
+      const local = url.searchParams.get("source") === "local";
+      const result = await deps.calendar.upcoming({ accountId, days: Number.isFinite(daysRaw) ? daysRaw : 7, local });
       return withCors(json(result), cors);
     }
 

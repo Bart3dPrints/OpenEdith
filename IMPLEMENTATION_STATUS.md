@@ -68,7 +68,7 @@ Status vocabulary: **Not started**, **In progress**, **Implemented, unverified**
 | P2-TOOLS-04 | Apps, windows, clipboard, shell, screen capture, calendar, reminders, tasks, web research, browser open | Verified (gating/validation) / live subset | `tools.test.ts`, `agent.test.ts`, live keyless web search | Launching apps/browser, clipboard, screen capture, macOS calendar not exercised automatically |
 | P2-EMAIL-01 | Pagination, folders/labels, thread summaries, attachments metadata, drafts, approved send, diagnostics, Gmail/Outlook scopes | Verified (fixture/mocked) | `email.test.ts`, `api-phase2.test.ts` (no raw send route, 404) | Live OAuth/mailbox not connected |
 | P2-CAL-01 | Calendar upcoming via API + macOS fallback | Verified (missing-account path) / unverified live | `api-phase2.test.ts` returns no OS prompt without account | Real macOS Calendar read not exercised |
-| P2-UI-01 | Capabilities dashboard with real statuses, actions, live test | Verified (API + browser) | 19 rows returned by installed app; 18 rows rendered in HUD screenshots | Some rows depend on future credentials |
+| P2-UI-01 | Capabilities dashboard with real statuses, actions, live test | Verified (API + browser) | 19 rows returned and rendered; HUD live completion test verified | Some rows depend on future credentials |
 | P2-UI-02 | Every visible setting wired and persistent | Verified (spot-check through HUD + API tests) | Toggling Guest mode in HUD changed backend `guestMode` to true; API tests cover validation/PATCH/reset | Not every one of 47 controls clicked in browser |
 | P2-SEC-01 | Public repo audit, secret scan, OAuth escaping, CSP, safe opener, usage strings | Verified | `docs/PHASE2_SECURITY_AUDIT.md`, `bun run verify`, `bun audit` | Personal email in two 0.1.0 commit author fields remains; GitHub alert feeds disabled; history rewrite not done |
 
@@ -89,7 +89,7 @@ Status vocabulary: **Not started**, **In progress**, **Implemented, unverified**
 - Real Gmail/Outlook consent, search, drafts, approved send, attachments.
 - macOS app launch/activate/menu control, clipboard, screen capture, Calendar AppleScript read on real desktop permissions.
 - Tray menu clicks, launch-at-login toggle, and WebView pairing inside the installed app (browser HUD pairing was exercised).
-- Idle CPU/memory/startup latency measurements (not measured; no fabricated numbers).
+- Idle CPU, renderer frame cost, microphone processing cost and Windows performance were not measured. Startup time and idle memory were measured once (hidden installed app: 1,723 ms to `/api/health` HTTP 200; idle RSS 35.8 MB server, 91.1 MB desktop main process) and are recorded in `VERIFICATION_REPORT.md`.
 
 **Human acceptance still required**
 - Audible output (explicit approval needed before enabling or testing).

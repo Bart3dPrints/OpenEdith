@@ -236,14 +236,16 @@ export async function buildCapabilityReport(deps: CapabilityDeps): Promise<Capab
   add({
     id: "calendar",
     title: "Calendar",
-    description: "Reads upcoming events from an authorized Google or Microsoft account.",
+    description: "Reads upcoming events from an authorized Google or Microsoft account, or from the local macOS Calendar app on explicit request.",
     category: "productivity",
     status: calendarScoped.length > 0 ? "available" : calendarAccounts.length > 0 ? "permission_required" : "auth_required",
     detail: calendarScoped.length > 0
       ? `Uses ${calendarScoped.length} connected calendar-capable account${calendarScoped.length === 1 ? "" : "s"}.`
       : calendarAccounts.length > 0
         ? "A mail account is connected, but it did not grant calendar read permission. Reconnect and grant calendar access."
-        : "No connected Google or Microsoft account with calendar permission. Connect an account in Connections to read events.",
+        : process.platform === "darwin"
+          ? "No connected Google or Microsoft account with calendar permission. Connect an account in Connections, or explicitly ask for local macOS Calendar access (source=local / local=true), which may trigger a macOS Automation/Calendar permission prompt."
+          : "No connected Google or Microsoft account with calendar permission. Connect an account in Connections to read events.",
     action: routeAction("Open Connections", "connections"),
   });
 

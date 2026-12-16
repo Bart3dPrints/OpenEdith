@@ -24,7 +24,7 @@ All automated tests run without sound, without touching the real user data direc
 | HUD | `apps/hud/src/lib/sse.test.ts` | 6 | Unit | SSE frame parsing and stream helpers |
 | HUD | `apps/hud/src/lib/voice.test.ts` | 25 | Unit | Noise/level, VAD hysteresis, WAV encoding, pre-roll, wake/command helpers, error classification, duplicate guard, no playback |
 
-Totals observed: **backend 197 passed / 0 failed (13 files); HUD 42 passed / 0 failed (4 files).** Per-file counts omitted where not recorded individually; totals are from the final `bun run test` / `bun run verify` output.
+Totals observed: **backend 198 passed / 0 failed (13 files); HUD 43 passed / 0 failed (4 files).** Per-file counts omitted where not recorded individually; totals are from the final `bun run test` / `bun run verify` output.
 
 ## Non-test checks actually run
 

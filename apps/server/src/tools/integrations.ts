@@ -41,7 +41,7 @@ const draftSchema = z
   })
   .strict();
 const sendSchema = draftSchema.extend({ confirm: z.literal(true) }).strict();
-const calendarSchema = z.object({ accountId: z.string().trim().max(120).optional(), days: z.number().int().min(1).max(30).optional() }).strict();
+const calendarSchema = z.object({ accountId: z.string().trim().max(120).optional(), days: z.number().int().min(1).max(30).optional(), local: z.boolean().optional() }).strict();
 
 function emailErrorCode(status: string): string {
   const codeMap: Record<string, string> = { auth_error: "email_auth_error", permission_error: "email_permission_error", rate_limited: "email_rate_limited", provider_error: "email_provider_error", no_account: "email_no_account" };
@@ -289,16 +289,16 @@ export function registerMailTools(registry: ToolRegistry, deps: { email?: EmailS
   const calendarUpcoming: ToolDefinition<typeof calendarSchema> = {
     id: "calendar_upcoming",
     title: "Upcoming calendar events",
-    description: "List upcoming real calendar events for the next 1–30 days. Uses connected authorized Gmail or Outlook calendar accounts when available; otherwise on macOS reads the local Calendar app (requires Automation permission). Never invents events.",
+    description: "List upcoming real calendar events for the next 1–30 days. Uses connected authorized Gmail or Outlook calendar accounts when available. On macOS, pass local=true to explicitly read the local Calendar app; this can show an Automation/Calendar permission prompt. Never invents events.",
     risk: "low",
-    parameters: { type: "object", properties: { accountId: { type: "string" }, days: { type: "integer", minimum: 1, maximum: 30 } }, additionalProperties: false },
+    parameters: { type: "object", properties: { accountId: { type: "string" }, days: { type: "integer", minimum: 1, maximum: 30 }, local: { type: "boolean", description: "On macOS only, read the local Calendar app (may prompt for Automation/Calendar permission)." } }, additionalProperties: false },
     schema: calendarSchema,
     platforms: ["all"],
     timeoutMs: 30000,
     summarize: (args) => ({ title: "Upcoming calendar", summary: `List calendar events for the next ${args.days ?? 7} days.` }),
     async execute(args) {
       if (!deps.calendar) return blocked("calendar_unavailable", "Calendar integration is not available.");
-      const result = await deps.calendar.upcoming({ accountId: args.accountId, days: args.days ?? 7 });
+      const result = await deps.calendar.upcoming({ accountId: args.accountId, days: args.days ?? 7, local: args.local === true });
       if (result.status === "no_account") return blocked("calendar_no_account", result.detail);
       if (result.status === "permission_error") return blocked("calendar_permission_denied", result.detail);
       if (result.status === "provider_error") return fail("calendar_provider_error", result.detail);

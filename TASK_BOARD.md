@@ -22,7 +22,7 @@ Version 0.2.0. Status values: `done`, `blocked`, `human`. Board reflects actual 
 | P2-014 | Settings wiring and HUD↔backend persistence check | Guest mode toggled in HUD observed as `true` in backend settings; API tests; honest unavailable notes |
 | P2-015 | Security and public-repo audit, doc privacy cleanup, OAuth escaping, CSP, allowlisted external opener, usage strings | `docs/PHASE2_SECURITY_AUDIT.md`, `scripts/verify.ts`, `main.rs`, `tauri.conf.json`, `Info.plist`, tracked docs cleaned |
 | P2-016 | Browser visual QA at 1440/1024/820 with fixes | Playwright MCP against temp backend; no overflow at 1024; issues fixed (rail labels, mic indicator, pluralization, copy) |
-| P2-017 | Automated verification | `bun run verify` exit 0; 197 backend + 42 HUD tests; secret scan 161 files clean; HUD audio check 29 files 0 playback APIs |
+| P2-017 | Automated verification | `bun run verify` exit 0; 198 backend + 43 HUD tests; secret scan 161 files clean; HUD audio check 29 files 0 playback APIs |
 | P2-018 | Desktop build, DMG and installed-app update preserving data | `OpenEdith.app` 94.47 MiB; `OpenEdith_0.2.0_aarch64.dmg` 43.16 MB verified; `~/Applications/OpenEdith.app` 0.2.0 hidden launch, health/status/audio guard verified, processes stopped, port free |
 | P2-019 | Docs, registry, report, task board, screenshots updated | `README.md`, `CHANGELOG.md`, `IMPLEMENTATION_STATUS.md`, `VERIFICATION_REPORT.md`, `ACCEPTANCE_CRITERIA.md`, `TEST_MATRIX.md`, `TASK_BOARD.md`, `docs/*` |
 | P2-020 | Independent audit and public branch/main push | `freebuff-auditor` review recorded in final report; changes committed on `phase2/overhaul` and pushed to public repository |
@@ -53,4 +53,4 @@ Version 0.2.0. Status values: `done`, `blocked`, `human`. Board reflects actual 
 | H-006 | Live email + calendar + desktop tools | Connect accounts; grant Accessibility/Automation/Calendar permissions; test real search, drafts, approved send, app/window control, clipboard, screen capture |
 | H-007 | Startup at login and tray lifecycle | Toggle login item, test Show/Hide/Restart Backend/Quit, leave off unless desired |
 | H-008 | Windows acceptance | Install NSIS build on Windows 10/11; test tray, PowerShell tool, notifications, Credential Manager, uninstall |
-| H-009 | Performance measurements | Measure startup, idle CPU/RAM, mic processing, network latency on target laptop (none fabricated) |
+| H-009 | Performance measurements | Partial: startup (1,723 ms to /api/health 200) and idle RSS (35.8 MB server + 91.1 MB desktop main) measured once on the installed hidden app (`VERIFICATION_REPORT.md` Packaging #7); idle CPU, renderer frames, mic processing, network latency profiling and Windows still open |

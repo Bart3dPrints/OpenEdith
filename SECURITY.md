@@ -60,7 +60,7 @@ The repository is public: open a minimal issue in the public issue tracker, or u
 ## Input and platform safety
 
 - `PathGuard` uses `realpath` resolution, rejects NUL bytes and traversal outside the home directory, blocks symlink escapes, and refuses sensitive paths such as `~/.ssh`, `~/.aws`, `~/.gnupg`, `.env*`, private keys, keychains, and the OpenEdith data directory.
-- The HUD does not use `dangerouslySetInnerHTML`; React escapes rendered text. The Tauri CSP sets `script-src 'self'` (no `'unsafe-inline'` scripts) and allows only self, local IPC, and loopback backend origins; no remote scripts.
+- The HUD does not use `dangerouslySetInnerHTML`; React escapes rendered text. The Tauri CSP sets `script-src 'self' blob:` (no `'unsafe-inline'` scripts; `blob:` is required only so the local microphone AudioWorklet module can load) and `worker-src 'self' blob:`, and allows only self, local IPC, and loopback backend origins; no remote scripts.
 - The OAuth callback page sets `Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff`; the result message is HTML-escaped.
 - External links from the HUD use the Tauri `open_external_url` command, which accepts only allowlisted schemes (`https://`, `x-apple.systempreferences:`, `ms-settings:`), rejects unsafe characters and long URLs, and opens them with the OS default handler. No arbitrary shell command is accepted.
 - `apps/desktop/src-tauri/Info.plist` declares `NSMicrophoneUsageDescription`, `NSAppleEventsUsageDescription`, `NSCalendarsUsageDescription`, and `NSRemindersUsageDescription`; macOS prompts the user and OpenEdith never grants permissions itself.
@@ -100,7 +100,7 @@ The full report is `docs/PHASE2_SECURITY_AUDIT.md`. Key results and actions:
 |---|---|
 | Real secrets/tokens/private keys/databases in tracked files or full history | None found |
 | Unescaped OAuth result message | Fixed (`oauth.ts` escapes message; CSP unchanged) |
-| Tauri CSP inline scripts | Fixed (`script-src 'self'`) |
+| Tauri CSP inline scripts | Fixed (`script-src 'self' blob:`; blob only for the local microphone AudioWorklet; no `'unsafe-inline'` scripts) |
 | External URL opening from HUD | Hardened with allowlisted Tauri command |
 | `scripts/verify.ts` placeholder exemptions too broad | Fixed: strict source scan; placeholders only in tests/fixtures/docs |
 | Personal path/hardware details in tracked docs | Removed from `AGENTS.md`, `IMPLEMENTATION_STATUS.md`, `VERIFICATION_REPORT.md`, `docs/INSTALL.md`, `docs/SETUP.md`, `docs/requirements.json` |

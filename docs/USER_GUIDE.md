@@ -14,7 +14,7 @@ The top bar shows connection health: backend, AI gateway, microphone, speech pro
 - **Command deck layout:** left **Transcript**, central **emerald particle orb** (original Canvas2D renderer), right **System** telemetry, bottom voice dock and composer, top clock/status chips.
 - **Rail / navigation:** Assistant, Activity, Memory, Connections, Capabilities, Settings, Diagnostics.
 - **State orb:** reflects real backend state (Standby, Wake detected, Listening, Transcribing, Thinking, Executing, Awaiting approval, Responding, Follow-up window, Error) and real microphone input level. It does not animate randomly; it lowers rendering while idle or hidden and honours reduced motion.
-- **Capabilities:** first-time setup and diagnostics hub with 18 capability rows and real statuses (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`). Each row explains what is missing and links to Connections, Settings, or the relevant macOS/Windows settings page. **Test free cloud completion** sends one real prompt and reports the real model, latency, and reply (verified only when the reply is `OPENEDITH_OK`).
+- **Capabilities:** first-time setup and diagnostics hub with 19 capability rows and real statuses (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`). Each row explains what is missing and links to Connections, Settings, or the relevant macOS/Windows settings page. **Test free cloud completion** sends one real prompt and reports the real model, latency, and reply (verified only when the reply is `OPENEDITH_OK`).
 - **Compact mode:** a small window layout for keeping EDITH visible while working.
 - **Themes:** Emerald (default), Ocean, Crimson, Amber, and Mono. **Reduced motion** disables non-essential animation. Both settings apply immediately and persist.
 
@@ -92,7 +92,7 @@ If **Interruption (barge-in)** is enabled, speech during a response cancels the 
 - Email search reports distinct states: `ok`, `incomplete` (truncated or more pages remain), `no_results`, `no_account`, and errors such as auth/rate-limit/provider failures. Email tools also cover thread summaries, folder/label views, attachment metadata, draft creation, and approved send. There is no raw send API: sending always requires one-time approval of the exact message.
 - Email content is hidden from cloud models unless **Share email content with cloud models** is enabled. With it off, email tools are not offered to the model.
 - **Monitoring rules:** choose an account, keywords and/or senders, optional exclusions and interval (5–1440 min), quiet-hours respect, and enable/pause. Rule runs produce notifications (silent — `silent: true`) and suppress duplicates. You can run a rule manually, edit it, pause it, or delete it. Rules need at least one keyword or sender and a connected account.
-- **Calendar:** `calendar_upcoming` and `GET /api/calendar/upcoming` read connected provider calendars, with a macOS Calendar AppleScript fallback where permission is granted; without a connected account they return a clear not-connected state without prompting the OS. Reminders and tasks are also available as tools.
+- **Calendar:** `calendar_upcoming` and `GET /api/calendar/upcoming` read connected provider calendars. On macOS you can also read the local Calendar app explicitly: pass `local=true` to the tool or `source=local` to the API; macOS may then ask for Automation/Calendar permission. Without a connected account or that explicit request they return a clear not-connected state and never prompt the OS. Reminders and tasks are also available as tools.
 
 ## Tasks and notifications
 
@@ -128,7 +128,7 @@ Groups include:
 ## Known limitations for users
 
 - This build is silent. Do not expect spoken replies.
-- Live AI replies need at least one free provider key or a running OmniRoute gateway. On the build machine, chat/streaming/reasoning/tool calling/multistep worked live through the existing OmniRoute `ultron-free` combo. Without a provider, EDITH reports the real connectivity error.
+- Live AI replies need at least one free provider key or a running OmniRoute gateway. On the build machine, chat/streaming/reasoning/tool calling/multistep worked live through the existing OmniRoute `ultron-free` combo, shown in the HUD as **EDITH Free · Gateway** (the raw combo id stays in the local API and legal docs). Without a provider, EDITH reports the real connectivity error.
 - Cloud STT/TTS, live Gmail/Outlook OAuth, live calendar sync, speaker enrollment, real microphone wake flow in the installed app, and Windows behavior are not verified in this milestone. Speaker recognition is shown as unavailable instead of faking enrollment.
 - Screen capture is opt-in and never continuous; captures are not sent to cloud models without a separate approval.
 - Settings and conversations are kept on upgrade; installed 0.2.0 preserved the 0.1.0 data directory.

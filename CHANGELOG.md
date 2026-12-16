@@ -7,7 +7,7 @@ All notable changes to OpenEdith are recorded here. The format follows Keep a Ch
 ### Added
 
 - **Emerald particle HUD:** three-column command deck (transcript, central neural particle orb, system telemetry), Canvas2D `orbEngine` with real state/mic-level modulation, idle throttling and reduced-motion support, compact mode, 8 px legible rail labels, QA screenshots in `docs/screenshots/`.
-- **Capabilities & first-time setup dashboard:** 18 real capability rows (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `verified`) with OS settings links, refresh, and a live free-cloud completion test that reports the real model/latency/reply.
+- **Capabilities & first-time setup dashboard:** 19 real capability rows (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `verified`) with OS settings links, refresh, and a live free-cloud completion test that reports the real model/latency/reply.
 - **Connections:** per-provider *Test connection* through a real cloud completion (`OPENEDITH_OK` marker required for `verified: true`), live TTS voice catalog, clearly worded read-only Keychain status.
 - **Voice input pipeline:** continuous AudioWorklet PCM capture with ScriptProcessor fallback, zero-gain sink, 0.75 s pre-roll ring buffer, WAV encoding, adaptive VAD, watchdog, automatic restart on listening state, visibility/focus recovery, device changes, classified error titles, diagnostic history (24 entries), no playback APIs in the HUD.
 - **Continuous conversation:** follow-up window starts after the response actually completes (text completion when audible output is off), speech started before expiry keeps the window open, 1.5 s error recovery, 45 s speech watchdog, duplicate-transcription guard, `FOLLOWUP_SPEECH_GRACE_MS`.
@@ -15,11 +15,11 @@ All notable changes to OpenEdith are recorded here. The format follows Keep a Ch
 - **Real tools (38 total):** `app_activate`, `app_launch`, `app_quit`, `app_list`, `windows_list`, `browser_open`, `calendar_upcoming`, `clipboard_read`, `clipboard_write`, `directory_create`, `document_create`, `spreadsheet_create`, `file_create`, `file_delete`, `file_list`, `file_move`, `file_organize`, `file_read`, `file_search`, `file_write`, `email_attachments`, `email_draft_create`, `email_read`, `email_search`, `email_send`, `email_threads`, `memory_forget`, `memory_list`, `memory_save`, `reminder_create`, `screen_capture`, `shell_run`, `system_info`, `task_cancel`, `tasks_list`, `web_fetch`, `web_research`, `web_search`; verified outcomes, PathGuard, approvals, untrusted tool output.
 - **Agent loop:** tool-call ID dedupe, max 8 calls per step, loop protection after 3 identical calls, `unverified_action_claim` when a text-only answer claims a real-world action, planner/verifier collaboration.
 - **Email:** pagination, folders/labels, thread summaries, attachment metadata, draft creation, approved send, `EmailService.diagnostics()`, Gmail compose and Outlook `Mail.ReadWrite`/`Mail.Send` scopes, synthetic attachment fixtures, new API routes (no raw send route).
-- **Calendar:** macOS Calendar AppleScript fallback with parser and `GET /api/calendar/upcoming`.
+- **Calendar:** connected-provider events plus optional macOS Calendar reader (explicit opt-in only: `source=local` on the API or `local=true` on the `calendar_upcoming` tool; may prompt for Automation/Calendar permission), with parser and `GET /api/calendar/upcoming`.
 - **Speech output architecture:** `SpeechOutputService`, `SpeechPlaybackQueue`, `DevBlockedSink`, `NoopSink`, events `voice.synthesis`, `speech.blocked`, `speech.completed`, cancel endpoint; synthesis, file, authorization, playback and conversation completion are separate; playback remains blocked in development.
 - **Settings:** every control wired to backend settings; HUD change observed by backend and persisted; new wake/voice/noise/follow-up/collaboration controls; honest notes for unavailable speaker verification.
 - **Security & privacy:** OAuth result page escaping, strict placeholder scan in `scripts/verify.ts`, CSP `script-src 'self'` (no inline script), Tauri `open_external_url` command with scheme allowlist, `Info.plist` microphone/AppleEvents/Calendar usage descriptions, removed personal path/hardware details from tracked docs, public-repo audit (`docs/PHASE2_SECURITY_AUDIT.md`).
-- **Tests:** `api-phase2.test.ts`, `capabilities.test.ts`, `speech-output.test.ts`, `tools.test.ts`, `orbEngine.test.ts`, extended voice/providers/conversation/agent/email tests; total 197 backend + 42 HUD passing.
+- **Tests:** `api-phase2.test.ts`, `capabilities.test.ts`, `speech-output.test.ts`, `tools.test.ts`, `orbEngine.test.ts`, extended voice/providers/conversation/agent/email tests; total 198 backend + 43 HUD passing.
 
 ### Fixed
 
@@ -30,6 +30,7 @@ All notable changes to OpenEdith are recorded here. The format follows Keep a Ch
 - Live check file-tool scratch directory now stays inside PathGuard's allowed home root and is removed afterwards.
 - Bun HTTP idle timeout raised from 10 s to 120 s for long model/tool turns.
 - Removed unsupported claims from HUD copy (for example `edith-free` wording in Connections).
+- **Post-audit fixes:** OAuth URLs with `&`/`%` are accepted by the Tauri opener (macOS `/usr/bin/open`; Windows `rundll32 url.dll,FileProtocolHandler`, no shell); the live completion marker must be the reply itself (a sentence that mentions `OPENEDITH_OK` is not verified) and the HUD shows green only for `ok && verified === true`; local macOS Calendar is never read implicitly; OmniRoute health accepts an auth-protected `/api/health` (401/403/404) and probes `/v1/models`; CSP adds `blob:` only for the local microphone AudioWorklet; HUD shows gateway combos as **EDITH Free · Gateway** / **EDITH Free**; API docs aligned with the server; capability cache invalidated when provider keys are saved or deleted; `docs/requirements.json` statuses normalized; screenshots refreshed.
 
 ### Known limitations
 

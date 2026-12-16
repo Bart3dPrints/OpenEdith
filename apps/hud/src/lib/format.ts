@@ -129,6 +129,17 @@ export function formatDurationMs(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`;
 }
 
+/** User-facing model label. Internal gateway combo ids that contain an upstream product
+ * name are shown as EDITH Free aliases in the HUD; the API still returns the real id. */
+export function displayModelName(model: string | null | undefined): string {
+  if (!model?.trim()) return "None";
+  const trimmed = model.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "omniroute:ultron-free" || lower === "ultron-free") return "EDITH Free · Gateway";
+  if (lower === "omniroute:edith-free" || lower === "edith-free") return "EDITH Free";
+  return trimmed.replace(/ultron-free/gi, "gateway-free");
+}
+
 export function humanizeToken(value: string): string {
   const friendly: Record<string, string> = {
     auto: "Auto",

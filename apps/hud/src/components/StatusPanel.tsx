@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Bell, Check, Cpu, Gauge, ShieldAlert, ShieldCheck, Timer, Wrench } from "lucide-react";
 import type { ConversationState, NotificationRecord, Settings, StatusSnapshot } from "@openedith/contracts";
 import { apiRequest, describeError } from "../lib/api";
-import { formatClock, formatCountdown, followUpRemainingMs, humanizeToken, stateMeta } from "../lib/format";
+import { displayModelName, formatClock, formatCountdown, followUpRemainingMs, humanizeToken, stateMeta } from "../lib/format";
 import type { ToastItem, ViewId } from "../lib/ui";
 import type { VoiceController } from "../hooks/useVoice";
 import { microphoneHealthForDisplay } from "./voiceUi";
@@ -126,7 +126,7 @@ export function StatusPanel({ status, state, now, followUpDeadline, settings, vo
           <div>
             <dt>Model</dt>
             <dd>
-              <code>{status?.activeModel ?? "None"}</code>
+              <code>{displayModelName(status?.activeModel)}</code>
             </dd>
           </div>
           <div>

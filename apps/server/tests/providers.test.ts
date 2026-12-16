@@ -467,6 +467,17 @@ describe("Phase 2 routing intelligence and connection tests", () => {
     expect(unverified.ok).toBe(true);
     expect(unverified.verified).toBe(false);
 
+    // Mentioning the marker in a sentence is not proof; the marker must be the reply itself.
+    reply = "I cannot say OPENEDITH_OK right now.";
+    const mentioned = await testProviderConnection({ registry, router }, { providerId: "omniroute", model: "edith-free" });
+    expect(mentioned.ok).toBe(true);
+    expect(mentioned.verified).toBe(false);
+
+    reply = "```\nOPENEDITH_OK\n```";
+    const fenced = await testProviderConnection({ registry, router }, { providerId: "omniroute", model: "edith-free" });
+    expect(fenced.ok).toBe(true);
+    expect(fenced.verified).toBe(true);
+
     reply = "";
     const empty = await testProviderConnection({ registry, router }, { providerId: "omniroute", model: "edith-free" });
     expect(empty.ok).toBe(false);
@@ -494,10 +505,26 @@ describe("Phase 2 routing intelligence and connection tests", () => {
     const health = await registry.getHealth();
     const omni = health.find((item) => item.id === "omniroute")!;
     expect(omni.status).toBe("online");
-    expect(omni.detail).toContain("free combos");
+    expect(omni.detail).toContain("free combo");
     expect(omni.detail).toContain("401");
+    // Internal combo ids are not shown in user-facing health text.
+    expect(omni.detail.toLowerCase()).not.toContain("ultron");
     // A saved key or a healthy gateway is never treated as a verified model call.
     expect(omni.detail).toContain("Test connection");
+  });
+
+  test("OmniRoute stays online when /api/health requires auth but /v1/models works", async () => {
+    const fetchImpl = mockFetch((call) => {
+      if (call.url.endsWith("/api/health")) return jsonResponse({ error: { code: "AUTH_001", message: "Authentication required" } }, 401);
+      if (call.url.endsWith("/models")) return jsonResponse({ data: [{ id: "ultron-free", object: "model", owned_by: "omniroute" }] });
+      return jsonResponse({ error: { message: "unexpected" } }, 404);
+    }).fetchImpl;
+    const { registry } = makeRegistry({ fetchImpl });
+    const health = await registry.getHealth();
+    const omni = health.find((item) => item.id === "omniroute")!;
+    expect(omni.status).toBe("online");
+    expect(omni.detail).toContain("/v1/models");
+    expect(omni.detail.toLowerCase()).not.toContain("ultron");
   });
 });
 

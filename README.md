@@ -13,9 +13,10 @@ More non-sensitive QA screenshots: `docs/screenshots/` (assistant, capabilities,
 | Area | Status |
 |---|---|
 | Backend, shared contracts, HUD, desktop shell | Implemented and building |
-| Automated tests (mocked network, no audio) | **Verified on macOS**: 197 backend tests (13 files) + 42 HUD tests (4 files) pass; typecheck passes |
-| Live free-cloud AI through OmniRoute `ultron-free` | **Verified live** (2026-12-16): chat, streaming, instruction following, reasoning, tool call + result continuation. Real model behind the combo: NVIDIA Nemotron via the existing gateway |
+| Automated tests (mocked network, no audio) | **Verified on macOS**: 198 backend tests (13 files) + 43 HUD tests (4 files) pass; typecheck passes |
+| Live free-cloud AI through the existing OmniRoute free combo | **Verified live** (2026-12-16): chat, streaming, instruction following, reasoning, tool call + result continuation, multistep tools. Real model behind the combo: NVIDIA Nemotron via the existing gateway. The HUD shows this as **EDITH Free · Gateway** |
 | Live NVIDIA / OpenRouter / Groq direct keys | **Not verified here**: no direct provider keys were configured |
+| Performance (single sample, installed hidden app) | **Measured**: 1,723 ms from launch to `/api/health` HTTP 200; idle RSS 35.8 MB (`edith-server`) + 91.1 MB (`openedith-desktop` main process). Idle CPU, mic processing and Windows were not measured |
 | Live cloud STT / TTS | **Blocked**: no speech provider credentials configured. Silent synthesis architecture and queue are implemented and tested |
 | Real microphone / wake phrase in installed app | **Unverified**: code path rebuilt (AudioWorklet, pre-roll, VAD, recovery); needs microphone permission, cloud STT key, and a human speaker |
 | Speaker recognition (enrolled-only wake) | **Unavailable honestly**: no free cloud voice-verification provider; no local speaker model. Anyone/Guest modes work; enrolled-only returns a clear error |
@@ -38,7 +39,7 @@ Detailed evidence: `VERIFICATION_REPORT.md`, `IMPLEMENTATION_STATUS.md`, `TEST_M
 ## What is new in 0.2.0
 
 - **HUD redesign:** OpenUltron-style three-column command deck with an original emerald Canvas2D particle orb that responds to real state and real microphone level, left transcript, right telemetry, bottom voice dock. Reduced-motion support, compact mode, visible focus states, 8px rail labels, responsive layouts checked at 1440, 1024 and 820 px.
-- **Capabilities & Setup dashboard:** 18 capability rows across Voice & audio, Cloud AI, Personal productivity, Computer control, Accounts & integrations, and Privacy & security, with real statuses (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`), OS settings links, and a real **Test free cloud completion** action.
+- **Capabilities & Setup dashboard:** 19 capability rows across Voice & audio, Cloud AI, Personal productivity, Computer control, Accounts & integrations, and Privacy & security, with real statuses (`available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`), OS settings links, and a real **Test free cloud completion** action.
 - **Connections:** per-provider **Test connection** performs one real completion and reports verified only when the reply contains `OPENEDITH_OK`; live voice catalog only lists voices the configured provider can generate.
 - **Voice pipeline:** continuous PCM capture with AudioWorklet + ScriptProcessor fallback, zero-gain sink, 0.75 s pre-roll ring buffer, WAV encoding, adaptive VAD, watchdog and recovery after focus/visibility/device changes, classified error titles, diagnostics list. Only short speech segments are uploaded to cloud STT; never continuous room audio.
 - **Conversation:** follow-up window starts after response completion (text completion when audible output is off), 5–300 s or unlimited, separate end-of-speech pause, speech started before expiry keeps the window open, watchdog and error recovery, and distinct mic states.
@@ -46,7 +47,7 @@ Detailed evidence: `VERIFICATION_REPORT.md`, `IMPLEMENTATION_STATUS.md`, `TEST_M
 - **Email:** pagination, folders/labels, thread summaries, attachment metadata, drafts, approved send, diagnostics, Gmail and Outlook scopes, keyword expansion (for example Boy Scout searches also use Scouting, Troop 255, camping, patrol meetings, merit badges). No raw unapproved send API exists.
 - **Speech output architecture:** synthesis, audio file, authorization, playback sink queue, and conversation completion events are separate stages. Production queue and sinks are tested with silent/mock sinks; the development guard still blocks playback.
 - **Reliability:** Bun idle timeout raised to 120 s for long reasoning/tool turns; OmniRoute health reflects reachable gateway + built-in free combos while asking for a real completion test; connection test allows enough tokens for reasoning models; installed app data and settings were preserved from 0.1.0.
-- **Security:** OAuth result page HTML escaping, strict source placeholder scan, CSP `script-src 'self'`, safe external URL opener in Tauri with scheme allowlist, microphone/AppleEvents/Calendar usage strings in `Info.plist`, public-repo privacy cleanup, dependency audit clean.
+- **Security:** OAuth result page HTML escaping, strict source placeholder scan, CSP `script-src 'self' blob:` (blob only for the local microphone AudioWorklet; no inline scripts), safe external URL opener in Tauri with scheme allowlist and no shell, microphone/AppleEvents/Calendar usage strings in `Info.plist`, public-repo privacy cleanup, dependency audit clean.
 - **Docs:** Phase 2 directive, security audit, updated API/provider/setup/install/user/troubleshooting docs and requirements registry.
 
 ## Architecture at a glance
@@ -79,7 +80,7 @@ Prerequisites: Bun 1.2+ (tested with 1.4.5). For the desktop build: Rust stable 
 ```bash
 bun install
 bun run typecheck
-bun run test          # 197 backend + 42 HUD tests, mocked network, no audio
+bun run test          # 198 backend + 43 HUD tests, mocked network, no audio
 bun run build         # contracts, HUD dist, server binary
 bun run verify        # typecheck + tests + build + secret scan + HUD audio check + artifacts
 bun run desktop:build # macOS .app + DMG (sidecar + HUD + Tauri)

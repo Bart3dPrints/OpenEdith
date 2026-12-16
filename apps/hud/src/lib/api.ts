@@ -67,7 +67,19 @@ export async function openExternalUrl(url: string): Promise<boolean> {
       // Fall through to a regular webview window if the native opener is unavailable.
     }
   }
-  return Boolean(window.open(target, "_blank", "noopener,noreferrer"));
+  // window.open with noopener returns null even on success, so open first and remove the opener explicitly.
+  try {
+    const opened = window.open(target, "_blank");
+    if (!opened) return false;
+    try {
+      opened.opener = null;
+    } catch {
+      // Cross-origin or hardened window; it is already isolated.
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function buildUrl(path: string): string {

@@ -232,11 +232,13 @@ export class OpenAICompatibleProvider implements ChatProvider {
         const baseOrigin = new URL(await this.baseUrl()).origin;
         const healthPath = def.healthUrlPath ?? "/api/health";
         const response = await this.rawFetch(`${baseOrigin}${healthPath}`, { method: "GET", headers: { Accept: "application/json" } }, 5000);
-        if (!response.ok) {
+        if (!response.ok && response.status !== 401 && response.status !== 403 && response.status !== 404) {
           const result: ProviderHealth = { ...baseResult, status: "offline", detail: `Gateway health returned HTTP ${response.status}`, lastCheckedAt: checkedAt, latencyMs: Math.round(performance.now() - started) };
           this.healthCache = { at: Date.now(), value: result };
           return { ...result };
         }
+        // 401/403/404 from /api/health (auth-protected or absent health route) still proves the
+        // gateway is listening. /v1/models below is the real probe, with the configured key.
       } catch (error) {
         const result: ProviderHealth = {
           ...baseResult,
@@ -273,7 +275,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
           const result: ProviderHealth = {
             ...baseResult,
             status: "online",
-            detail: `Gateway reachable at ${baseResult.baseUrl}. Model catalog requires an API key (HTTP ${providerError.options.status ?? 401}); using built-in free combos${combos > 0 ? ` (${def.defaultModels!.join(", ")})` : ""}. Run “Test connection” to verify a real completion.`,
+            detail: `Gateway reachable at ${baseResult.baseUrl}. Model catalog requires an API key (HTTP ${providerError.options.status ?? 401}); using the built-in gateway free combo${combos === 1 ? "" : "s"}. Run “Test connection” to verify a real completion.`,
             latencyMs: Math.round(performance.now() - started),
             modelCount: combos,
             lastCheckedAt: checkedAt,

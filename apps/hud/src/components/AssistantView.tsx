@@ -5,6 +5,7 @@ import { NeuralOrb, ParticleField } from "./NeuralOrb";
 import { StatusPanel } from "./StatusPanel";
 import { VoicePanel } from "./VoicePanel";
 import {
+  displayModelName,
   formatClock,
   formatCountdown,
   followUpRemainingMs,
@@ -177,7 +178,7 @@ function TranscriptItem({ item }: { item: ChatItem }) {
         <span className="speaker-tag speaker-tag--assistant">
           <span className="edith-mark" aria-hidden="true" /> EDITH
         </span>
-        {item.model && <code className="model-tag">{item.model}</code>}
+        {item.model && <code className="model-tag" title={displayModelName(item.model)}>{displayModelName(item.model).replace(/ · Gateway$/, "")}</code>}
         <time>{formatClock(item.createdAt)}</time>
       </header>
       {item.pending && !item.content && item.role === "assistant" ? (
@@ -241,7 +242,7 @@ export function AssistantView({
   const remainingMs = followUpRemainingMs(followUpDeadline, now);
   const showTimer = state === "followup_listening" && Boolean(followUpDeadline) && remainingMs > 0;
   const canStop = isListeningState(state) || state === "speaking";
-  const activeModelLabel = pending ? "Selecting free cloud model…" : (status?.activeModel ?? "No model active");
+  const activeModelLabel = pending ? "Selecting free cloud model…" : status?.activeModel ? displayModelName(status.activeModel) : "No model active";
   const micActive = Boolean(voice.micEnabled && (isListeningState(state) || voice.state === "capturing"));
   const micLevel = micActive ? voice.level.meter : 0;
   const reducedMotion = settings?.reducedMotion ?? false;

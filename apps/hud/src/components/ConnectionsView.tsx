@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { EmailAccountView, EmailMessage, EmailSearchResult, ProviderModel } from "@openedith/contracts";
 import { apiRequest, describeError, errorCode, openExternalUrl } from "../lib/api";
-import { formatDateTime, formatLatency, humanizeToken, pretty, truncate } from "../lib/format";
+import { displayModelName, formatDateTime, formatLatency, humanizeToken, pretty, truncate } from "../lib/format";
 import type { ProviderBundle, ToastItem } from "../lib/ui";
 
 interface ConnectionsViewProps {
@@ -25,6 +25,7 @@ interface ConnectionsViewProps {
 
 interface ProviderTestResult {
   ok: boolean;
+  verified?: boolean;
   model?: string;
   latencyMs?: number;
   textPreview?: string;
@@ -127,7 +128,7 @@ const PROVIDER_KEY_LABELS: Record<string, { name: string; label: string; placeho
     name: "provider.omniroute.apiKey",
     label: "OmniRoute API key",
     placeholder: "Enter the gateway client key (if required)",
-    hint: "The gateway at http://127.0.0.1:20128 exposes free combos. Create an OmniRoute dashboard key if its /v1 endpoint requires authentication. Runtime code accepts only free combos: the existing ultron-free combo now, and edith-free once you create it in OmniRoute.",
+    hint: "The gateway at http://127.0.0.1:20128 exposes free combos. Create an OmniRoute dashboard key if its /v1 endpoint requires authentication. Runtime code accepts only free gateway combos: the existing gateway free combo now, and edith-free once you create it in OmniRoute.",
   },
   nvidia: {
     name: "provider.nvidia.apiKey",
@@ -257,13 +258,15 @@ export function ConnectionsView({ version, onToast, onRefreshStatus }: Connectio
     try {
       const result = await apiRequest<{
         ok: boolean;
+        verified?: boolean;
         model?: string;
         latencyMs?: number;
         textPreview?: string;
         error?: { code: string; message: string };
       }>("/api/providers/test", { method: "POST", body: {} });
       setTestResult(result);
-      if (result.ok) onToast({ kind: "success", title: "Live completion succeeded", message: result.model ? `Model: ${result.model}` : undefined });
+      if (result.ok && result.verified === true) onToast({ kind: "success", title: "Live completion succeeded", message: result.model ? `Model: ${displayModelName(result.model)}` : undefined });
+      else if (result.ok) onToast({ kind: "info", title: "Reply received — not verified", message: "The provider replied without the exact OPENEDITH_OK marker." });
       else onToast({ kind: "error", title: "Live completion failed", message: result.error?.message ?? "The provider returned an error." });
       await loadProviders(false);
     } catch (caught) {
@@ -481,26 +484,33 @@ export function ConnectionsView({ version, onToast, onRefreshStatus }: Connectio
                     </button>
                     <span className="field-hint">Sends one tiny live completion to a free model on this provider.</span>
                   </div>
-                  {providerResults[provider.id] && (
-                    <div className={`test-result ${providerResults[provider.id]!.ok ? "test-result--ok" : "test-result--error"}`} role="status">
-                      <div className="test-result-head">
-                        {providerResults[provider.id]!.ok ? <Check size={15} aria-hidden="true" /> : <Unplug size={15} aria-hidden="true" />}
-                        <strong>{providerResults[provider.id]!.ok ? "Live completion succeeded" : "Live completion failed"}</strong>
-                        {providerResults[provider.id]!.model && <code>{providerResults[provider.id]!.model}</code>}
-                        {providerResults[provider.id]!.latencyMs !== undefined && (
-                          <span className="muted-small">{formatLatency(providerResults[provider.id]!.latencyMs)}</span>
+                  {providerResults[provider.id] && (() => {
+                    const r = providerResults[provider.id]!;
+                    const verifiedOk = r.ok && r.verified === true;
+                    return (
+                      <div className={`test-result ${verifiedOk ? "test-result--ok" : "test-result--error"}`} role="status">
+                        <div className="test-result-head">
+                          {verifiedOk ? <Check size={15} aria-hidden="true" /> : <Unplug size={15} aria-hidden="true" />}
+                          <strong>{verifiedOk ? "Live completion succeeded" : r.ok ? "Reply received — not verified" : "Live completion failed"}</strong>
+                          {r.model && <code>{displayModelName(r.model)}</code>}
+                          {r.latencyMs !== undefined && <span className="muted-small">{formatLatency(r.latencyMs)}</span>}
+                        </div>
+                        {verifiedOk ? (
+                          <p className="test-preview">{r.textPreview || "(empty response text — check the model output)"}</p>
+                        ) : r.ok ? (
+                          <p className="inline-error">
+                            The provider replied, but not with the exact OPENEDITH_OK marker, so this connection is not verified.{" "}
+                            {r.textPreview ? `Reply: ${r.textPreview}` : "The response was empty."}
+                          </p>
+                        ) : (
+                          <p className="inline-error">
+                            {r.error?.code ? `${r.error.code}: ` : ""}
+                            {r.error?.message ?? "Unknown provider error"}
+                          </p>
                         )}
                       </div>
-                      {providerResults[provider.id]!.ok ? (
-                        <p className="test-preview">{providerResults[provider.id]!.textPreview || "(empty response text — check the model output)"}</p>
-                      ) : (
-                        <p className="inline-error">
-                          {providerResults[provider.id]!.error?.code ? `${providerResults[provider.id]!.error!.code}: ` : ""}
-                          {providerResults[provider.id]!.error?.message ?? "Unknown provider error"}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                    );
+                  })()}
                   {keyInfo && (
                     <SecretField
                       name={keyInfo.name}
@@ -659,7 +669,7 @@ export function ConnectionsView({ version, onToast, onRefreshStatus }: Connectio
                 {models.map((model) => (
                   <tr key={`${model.providerId}:${model.id}`}>
                     <td>
-                      <code>{model.id}</code>
+                      <code>{displayModelName(`${model.providerId}:${model.id}`)}</code>
                     </td>
                     <td>{humanizeToken(model.providerId)}</td>
                     <td>

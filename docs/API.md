@@ -26,7 +26,7 @@ Errors use `{ "error": { "code": string, "message": string, "details"?: unknown 
 | GET | `/api/settings/export` | — | `{ app, exportedAt, settingsVersion, settings }` |
 | GET | `/api/events?since=<id>` | SSE | `data: {"id":number,"type":string,"at":ISO,"data":object}\n\n` |
 | GET | `/api/diagnostics` | — | `DiagnosticReport` (see contracts) plus `services.stt/tts/noise`, `audioGuard`, `warnings` |
-| GET | `/api/capabilities?refresh=1` | optional refresh | `CapabilityReport`: `{ checkedAt, platform, summary, items: CapabilityItem[] }`; statuses `available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`. Cached 10 s; invalidated by provider/connection changes |
+| GET | `/api/capabilities?refresh=1` | optional refresh | `CapabilityReport`: `{ checkedAt, platform, capabilities: CapabilityItem[] }` (19 items); statuses `available`, `connected`, `permission_required`, `auth_required`, `unavailable`, `error`, `verified`. Cached 10 s; invalidated by provider key save/delete and provider test |
 | POST | `/api/audio/guard/check` | `{ target: "speaker" }` | `{ allowed: boolean, devMode, reason }` (always blocks in development) |
 
 ### Settings envelope
@@ -121,7 +121,7 @@ Approval records shown to the HUD have sensitive argument keys redacted. High-ri
 | POST | `/api/providers/refresh` | — | same as GET, force-refreshed |
 | POST | `/api/providers/keys` | `{ name: string, value: string }` | `{ ok: true, name, configured: boolean }` (value never returned) |
 | POST | `/api/providers/keys/delete` | `{ name: string }` | `{ ok: boolean, configured: boolean }` |
-| POST | `/api/providers/test` | `{ providerId?: string, model?: string }` | Performs one real free-cloud completion (320-token budget for reasoning models): `{ ok, verified, model?, latencyMs?, textPreview?, error?: { code, message } }`. `verified` is true only when the reply contains `OPENEDITH_OK`; a saved key or reachable gateway is not enough |
+| POST | `/api/providers/test` | `{ providerId?: string, model?: string }` | Performs one real free-cloud completion (320-token budget for reasoning models): `{ ok, verified, model?, latencyMs?, textPreview?, error?: { code, message } }`. `verified` is true only when the trimmed reply is exactly `OPENEDITH_OK` (code fences/quotes/punctuation allowed); mentioning the marker in a sentence is not verified. A saved key or reachable gateway is not enough |
 
 OmniRoute health note: `/api/health` OK plus `/v1/models` HTTP 401 with no client key reports `status: "online"` with built-in free combo `ultron-free` and asks for a real completion test; it is not reported as `auth_error`. Choose `ultron-free` unless `edith-free` is discoverable.
 
@@ -156,10 +156,10 @@ Allowed secret names: `provider.omniroute.apiKey`, `provider.omniroute.baseUrl`,
 | DELETE | `/api/email/accounts/:id` | — | `{ deleted: boolean }` |
 | POST | `/api/email/search` | `{ accountId?: string, query: string, readState?: "all"\|"read"\|"unread", limit?: number }` | `EmailSearchResult` |
 | POST | `/api/email/read` | `{ accountId: string, messageId: string }` | `{ message: EmailMessage }` (token/approval rules apply) |
-| GET | `/api/email/diagnostics` | — | `{ accounts, providers, missingConfig, notes }` — OAuth config/account token state and API error diagnostics |
-| POST | `/api/email/attachments` | `{ accountId: string, messageId: string }` | `{ attachments: EmailAttachment[] }` metadata only; contents are not downloaded implicitly |
-| POST | `/api/email/threads` | `{ accountId?: string, query?: string, limit?: number }` | `{ threads: EmailThreadSummary[], truncated, status }` |
-| POST | `/api/email/drafts` | `{ accountId: string, to, cc?, bcc?, subject, body, inReplyTo?, threadId? }` | `{ draft: EmailDraft }` — creates a draft only |
+| GET | `/api/email/diagnostics` | — | `{ anyConnected, accounts: [{ id, provider, email, label, connected, hasRefreshToken, accessTokenCached, accessTokenExpiresAt?, expired, usable, canSend, missingScopes }], providers: [{ provider, configured, hasClientId, hasClientSecret, redirectUri, missing }] }` — OAuth config and account token state |
+| POST | `/api/email/attachments` | `{ accountId: string, messageId: string }` | Attachment metadata list for the message; contents are not downloaded implicitly |
+| POST | `/api/email/threads` | `{ accountId?: string, query: string (required), readState?: "all"\|"read"\|"unread", limit?: number }` | `{ status, query, expandedTerms, threadCount, threads, scanned, truncated, detail }` |
+| POST | `/api/email/drafts` | `{ accountId: string, to: string[], cc?: string[], bcc?: string[], subject: string, body: string, inReplyTo?: string, threadId?: string }` | `EmailDraftResult` directly: `{ provider, accountId, draftId, to, subject, status: "draft_created", detail }` — creates a draft only |
 
 There is intentionally **no raw unapproved send endpoint** (`POST /api/email/send` returns 404). Sending happens only through the approval-gated `email_send` tool so the user approves the exact action fingerprint first.
 
@@ -169,7 +169,7 @@ Email content is never sent to cloud models unless `privacyAllowEmailToCloud` is
 
 | Method | Path | Body / Query | Response |
 |---|---|---|---|
-| GET | `/api/calendar/upcoming?days=7&accountId=` | days 1–90 | Connected provider events, or `{ events: [], connected: false, reason }` when no authorized calendar account exists. No OS prompt is triggered without an account; the desktop app declares `NSCalendarsUsageDescription`/`NSAppleEventsUsageDescription` for the optional macOS Calendar fallback. |
+| GET | `/api/calendar/upcoming?days=7&accountId=&source=local` | `days` is clamped to 1–30 | `CalendarUpcomingResult`: `{ events, status: "ok"\|"partial"\|"no_account"\|"provider_error"\|"permission_error", detail, source? }`. Without a connected Gmail/Outlook account and without `source=local`, it returns `status: "no_account"` and **never triggers an OS prompt**. On macOS only, `source=local` (or `local=true` on the `calendar_upcoming` tool) explicitly reads local Calendar via AppleScript and may trigger an Automation/Calendar permission prompt. |
 
 ## SSE formats for the HUD
 

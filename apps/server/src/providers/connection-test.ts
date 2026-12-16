@@ -15,9 +15,12 @@ export interface ConnectionTestResult {
   error?: { code: string; message: string };
 }
 
-function isMarkerReply(text: string): boolean {
-  const normalized = text.replace(/[^a-z0-9]/gi, "").toUpperCase();
-  return normalized.includes("OPENEDITHOK");
+export function isMarkerReply(text: string): boolean {
+  // Accept only the marker itself (optionally wrapped in code fences/quotes/punctuation), never a
+  // sentence that merely mentions it such as "I cannot say OPENEDITH_OK".
+  const unfenced = text.trim().replace(/^```[a-z0-9_-]*\s*/i, "").replace(/```$/, "").trim();
+  const core = unfenced.replace(/^["'`*_]+/, "").replace(/["'`*_.!]+$/, "").trim();
+  return core.toUpperCase() === "OPENEDITH_OK";
 }
 
 /**

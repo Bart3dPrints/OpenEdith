@@ -21,7 +21,7 @@ import {
   type ToolDescriptor,
 } from "@openedith/contracts";
 import { apiRequest, describeError, tauriInvoke } from "../lib/api";
-import { humanizeToken } from "../lib/format";
+import { displayModelName, humanizeToken } from "../lib/format";
 import type { SettingsEnvelope, ToastItem } from "../lib/ui";
 
 interface SettingsViewProps {
@@ -616,7 +616,7 @@ function SettingRow({
         ? VOICE_PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))
         : models.map((model) => ({
             value: `${model.providerId}:${model.id}`,
-            label: `${model.id} · ${humanizeToken(model.providerId)}${model.free ? " · free" : ""}`,
+            label: `${displayModelName(`${model.providerId}:${model.id}`)} · ${humanizeToken(model.providerId)}${model.free ? " · free" : ""}`,
           }));
     const hint =
       meta.key === "manualModel"

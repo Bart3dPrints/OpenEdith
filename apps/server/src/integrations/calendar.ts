@@ -116,14 +116,22 @@ export class CalendarService {
     };
   }
 
-  async upcoming(input: { accountId?: string; days?: number }): Promise<CalendarUpcomingResult> {
+  async upcoming(input: { accountId?: string; days?: number; local?: boolean }): Promise<CalendarUpcomingResult> {
     const days = Math.max(1, Math.min(30, Math.round(input.days ?? 7)));
     const accounts = this.db.listEmailAccounts().filter((account) => account.connected && (account.provider === "gmail" || account.provider === "outlook") && (!input.accountId || account.id === input.accountId));
     if (accounts.length === 0) {
-      if (!input.accountId && process.platform === "darwin") {
+      // Reading the local macOS Calendar app can trigger an Automation/Calendar permission prompt,
+      // so it only runs on an explicit request (local: true / source=local), never implicitly.
+      if (input.local && !input.accountId && process.platform === "darwin") {
         return this.localMacCalendar(days);
       }
-      return { events: [], status: "no_account", detail: "No connected Gmail or Outlook account with calendar permission. Connect an account in Connections, or use macOS Calendar on this Mac." };
+      return {
+        events: [],
+        status: "no_account",
+        detail: process.platform === "darwin" && !input.local
+          ? "No connected Gmail or Outlook account with calendar permission. Connect an account in Connections, or request local macOS Calendar access explicitly with source=local (API) or local=true (tool)."
+          : "No connected Gmail or Outlook account with calendar permission. Connect an account in Connections.",
+      };
     }
     const start = new Date();
     const end = new Date(start.getTime() + days * 86_400_000);

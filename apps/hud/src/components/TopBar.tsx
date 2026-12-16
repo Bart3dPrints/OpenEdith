@@ -1,6 +1,6 @@
 import { Bell, Cpu, Mic, Server } from "lucide-react";
 import type { ConversationState, StatusSnapshot } from "@openedith/contracts";
-import { truncate } from "../lib/format";
+import { displayModelName, truncate } from "../lib/format";
 import type { ViewId } from "../lib/ui";
 import type { VoiceController } from "../hooks/useVoice";
 import { microphoneHealthForDisplay } from "./voiceUi";
@@ -40,7 +40,7 @@ export function TopBar({ view, status, voice, eventStreamConnected, pendingAppro
   const date = new Date(now ?? Date.now());
   const clock = date.toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const dateLabel = date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }).toUpperCase();
-  const model = status?.activeModel ? truncate(status.activeModel, 30) : "No model yet";
+  const model = status?.activeModel ? truncate(displayModelName(status.activeModel), 30) : "No model yet";
 
   return (
     <header className="hud-header">
@@ -74,7 +74,7 @@ export function TopBar({ view, status, voice, eventStreamConnected, pendingAppro
           type="button"
           className="hud-status-btn hud-status-btn--model"
           onClick={() => onNavigate("connections")}
-          title={`AI gateway: ${gateway}. Active model: ${status?.activeModel ?? "none"}. ${status?.diagnostics.stt.detail ?? ""}`}
+          title={`AI gateway: ${gateway}. Active model: ${displayModelName(status?.activeModel)}. ${status?.diagnostics.stt.detail ?? ""}`}
         >
           <Cpu size={13} aria-hidden="true" />
           <span className={`dot dot--${toneForGateway(gateway)}`} aria-hidden="true" />
